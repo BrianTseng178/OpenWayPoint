@@ -1,0 +1,12 @@
+.local/
+.wrangler/
+wrangler.json
+wrangler.toml
+wrangler.jsonc
+.env*
+.dev.vars*
+node_modules/
+*.log
+*.sqlite*
+*.backup
+.DS_Store

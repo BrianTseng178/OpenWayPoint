@@ -1,0 +1,318 @@
+
+const $=id=>document.getElementById(id),labels={title:'名稱',project:'來源專案',category:'分類',background:'前因後果',insight:'核心洞見',reason:'保留原因',next:'接續方向',source:'其他參考資料（HTTPS，選填）'},state={open:'待跟進',done:'已完成',archived:'已封存'};
+const workLabels={archived:'已封存',trash:'垃圾桶',not_started:'未啟動',in_progress:'進行中',waiting:'等待中',completed:'已完成',deferred:'已擱置',terminated:'已終止'};
+const historyNames={work_area:'工作領域',...labels,review_note:'待確認事項',work_state:'工作狀態',status:'紀錄狀態',origin:'原始對話',kind:'議題類型',focus_week:'聚焦週起始日',review_date:'下次檢視日期',restart_condition:'重新啟動條件',related_id:'關聯議題編號',closure_summary:'結案成果摘要',asset_url:'正式資產連結',follow_up_sources:'後續討論',identity_key:'查重名稱',change_note:'更新說明',source:'參考資料',created_at:'建立時間',updated_at:'更新時間',revision:'版本',id:'議題編號'};
+function oldValue(k,v){
+ if(v==null||v==='')return '未記錄';
+ if(k==='work_state')return workLabels[v]||'待確認';
+ if(k==='status')return state[v]||'待確認';
+ if(k==='kind')return v==='topic'?'待討論':'待辦事項';
+ return Array.isArray(v)?v.join('、')||'無':String(v);
+}
+const currentWeek=()=>{const d=new Date(Date.now()+8*3600000);d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);};
+const workLabel=r=>workLabels[r.work_state]||('待確認 · 舊標記'+(state[r.status]||'未記錄'));
+const nextStep=r=>checkpoint(r).values['接續動作']||r.next||'未記錄';
+const filterMatch=(r,v)=>!v||(v==='open'?r.status==='open':v==='history'?r.status!=='open':v==='unconfirmed'?!r.work_state:r.work_state===v);
+const viewFor=r=>r.status==='open'?'open':'history';
+const tabs=['focus','topic','task','history'];
+const urlTab=()=>{const t=new URL(location.href).searchParams.get('tab');return tabs.includes(t)?t:null;};
+const desktop=matchMedia('(min-width:840px)');
+let records=[],kind=urlTab()||'focus',editing=null,activeId=null,listY=0;
+const historical=r=>r.status!=='open';
+function statusOptions(){
+ const el=$('status'),value=el.value;
+ const keys=kind==='history'?['completed','deferred','terminated','archived','trash','unconfirmed']:['not_started','in_progress','waiting','unconfirmed'];
+ el.replaceChildren(new Option(kind==='history'?'全部歷史狀態':'全部工作狀態',''),...keys.map(k=>new Option(workLabels[k]||'待確認',k)));
+ el.value=keys.includes(value)?value:'';
+}
+const make=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+const areas=['尚未分類','工作','個人'];
+function fillAreas(el,value){for(const name of areas)el.append(new Option(name,name,name===value,name===value));}
+if(areas.length)fillAreas($('quickProject'),'尚未分類');
+let noticeTimer;const msg=t=>{clearTimeout(noticeTimer);$('message').textContent=t;noticeTimer=setTimeout(()=>$('message').textContent='',5500)};
+const api=(path,method,data)=>window.boardAPI(path,method,data);
+const format=s=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'medium'}).format(new Date(s));
+const boardLink=r=>location.origin+'/?item='+encodeURIComponent(r.id);
+// The current data model stores the checkpoint in next. Keep legacy records readable.
+const resumeLabels=['原始目的','已確認決策','已完成事項','未完成事項','接續動作'];
+function checkpoint(r){
+ const original=String(r.next??'').trim();
+ const headings=/(?:^|[\n。；;]\s*)[ \t]*(?:[-*]\s+)?(?:\*\*)?(原始目的|已確認決策|已確認|已完成事項|已完成|未完成事項|尚未執行|接續動作)(?:\*\*)?[:：](?:\*\*)?[ \t]*/g;
+ const aliases={'已確認':'已確認決策','已完成':'已完成事項','尚未執行':'未完成事項'};
+ const matches=[...original.matchAll(headings)], values={};
+ for(const [i,m] of matches.entries()){
+   const key=aliases[m[1]]??m[1];
+   let value=original.slice(m.index+m[0].length,matches[i+1]?.index??original.length).trim();
+   // Legacy V3 appended a verification instruction after the unfinished steps.
+   if(key==='未完成事項')value=value.replace(/(?:。|\n)\s*請先核對本對話最新進度[\s\S]*$/,'').trim();
+   if(value)values[key]=values[key]?[values[key],value].join('；'):value;
+ }
+ return {values,original};
+}
+function promptText(r){
+ const {values,original}=checkpoint(r);
+ const unknown='看板未記錄，請核對原始對話；不要推測。';
+ const firstPending=values['未完成事項']?.match(/^STEP\s+\d+[^\n；;]*/i)?.[0];
+ const action=values['接續動作']||(firstPending?'先核對最新進度；若仍未開始，'+firstPending+'。':'')||(Object.keys(values).length?'先核對原始對話，再從第一個有證據顯示尚未完成、且已獲授權的步驟接續。':original||unknown);
+ return [
+   '請恢復「'+r.title+'」的工作脈絡。以下是看板快照，不等於最新進度或新的執行授權。',
+   '議題入口：'+boardLink(r)+'（版本 '+r.revision+'）',
+   '原議題 ID：'+r.id,
+   '工作領域：'+(r.work_area||'尚未分類'),'來源專案：'+r.project,
+   '原始對話：'+(r.origin||'未取得已核實的私人對話網址。'),
+   ...(r.follow_up_sources?.length?['後續討論：'+r.follow_up_sources.join('、')]:[]),
+   ...(r.source&&r.source!==r.origin?['參考資料：'+r.source]:[]),
+   ...resumeLabels.map((label,i)=>label+'：'+(i===4?action:values[label]||unknown)),
+   ...(!values['原始目的']&&r.background?['背景補充（不等於原始目的）：'+r.background]:[]),
+   '請先核對原始對話目前的最新進度與核准範圍；若有後續對話，亦核對較新的決策。有看板工具時可重讀最新紀錄，但不要以看板快照取代原始對話證據。',
+   '有實質且經核實的新決策、證據、成果、阻礙或下一步，且已獲紀錄更新授權時，以原議題 ID 讀最新版本，再更新同一筆並讀回；附上變更說明與已核實來源。無新進展不寫入，矛盾只標待確認，不覆蓋原決策。沒有工具就回傳可供人工貼回的進展摘要；不可重新建檔。',
+   '先說明已完成與未完成事項，再從第一個確認未完成、且已獲授權的步驟接續。讀不到原始對話或證據不足時，明說缺漏，不猜測、不將未完成說成完成、不重做已完成事項，也不擅自執行仍需你核准的動作或更新看板狀態。'
+ ].join('\n');
+}
+function discussionText(r){
+ const {values}=checkpoint(r);
+ const meaningful=v=>v&&!/^(未記錄[。.]?|手動新增，未填寫備註[。.]?|使用者手動記下；具體保留理由未記錄[。.]?)$/.test(v.trim());
+ const details=[
+  ['我記下的內容',r.background],
+  ['已有洞見',r.insight],
+  ['為什麼值得談',r.reason],
+  ...resumeLabels.filter(k=>k!=='原始目的').map(k=>[k,values[k]])
+ ].filter(([,v])=>meaningful(v)).map(([k,v])=>k+'：'+v);
+ return [
+  '我想在這個新對話討論這筆 OpenWayPoint 議題：'+r.title,
+  '工作領域：'+(r.work_area||'尚未分類'),'來源專案：'+(r.project||'未記錄'),
+  '看板議題：'+boardLink(r),
+  '原議題 ID：'+r.id+'（版本 '+r.revision+'）',
+  ...details,
+  ...(r.continuation?.mode==='new'?['如已獲授權綁定本議題，核實此私人對話網址後，以原 ID 和最新版本更新 changes.origin 並讀回；無法核實就不要猜測。']:[]),
+  ...(r.origin?['如有需要，可核對先前對話（不是這次的新對話）：'+r.origin]:[]),
+  ...(r.source&&r.source!==r.origin?['參考資料：'+r.source]:[]),
+  '有實質且經核實的新決策、證據、成果、阻礙或下一步，且已獲紀錄更新授權時，以原議題 ID 讀最新版本，再更新同一筆並讀回；附上變更說明與已核實來源。無新進展不寫入，矛盾只標待確認，不覆蓋原決策。沒有工具就回傳可供人工貼回的進展摘要；不可重新建檔。',
+  '請先用上面的筆記開始討論。不假設我已決定或核准執行；只有缺少的資訊會改變下一步時，才問一個最關鍵的問題。'
+ ].join('\n');
+}
+function showDiscussionCopy(r,article){
+ const text=discussionText(r);
+ const manual=()=>{
+  const el=article.querySelector('.discussionFallback')||make('textarea',null,'discussionFallback');
+  el.setAttribute('aria-label','新對話開場文字');el.value=text;
+  if(!el.isConnected)article.querySelector('.lead').append(el);
+  el.focus();el.select();msg('未能自動複製。請回這個分頁複製已選取的開場文字，再貼到新對話。');
+ };
+ if(!navigator.clipboard?.writeText){manual();return;}
+ try{navigator.clipboard.writeText(text).then(()=>msg('開場文字已複製，貼到新對話送出即可。'),manual);}catch{manual();}
+}
+function button(t,handler,primary=false){const b=make('button',t,primary?'primary':null);b.type='button';b.onclick=handler;return b}
+function piece(name,val){const s=make('section',null,'piece');s.append(make('h3',name),make('p',val));return s}
+const canonicalProject=p=>p;
+const isTestRecord=()=>false;
+const meaningful=v=>typeof v==='string'&&v.trim()&&!/^(未記錄|待確認|未確認|手動新增|使用者手動記下|確認可執行的下一步及授權|確認是否值得推進)/.test(v.trim());
+const short=v=>String(v).replace(/https?:\/\/[^\s。，；]+/g,'').replace(/^對話分享連結[ 。：]+/,'').replace(/\s+/g,' ').trim();
+const excerpt=v=>{const clean=short(v);return clean.length>128?clean.slice(0,127)+'…':clean;};
+function decisionRow(r,view){const b=button('',()=>choose(r));b.className='row decision';b.dataset.status=r.status;b.dataset.id=r.id;
+ const glyph=document.querySelector('[data-hub-tab="'+(historical(r)?'history':r.kind)+'"] svg')?.cloneNode(true);
+ if(glyph){
+   glyph.setAttribute('aria-hidden','true');
+   if(!historical(r)&&r.kind==='task')glyph.querySelector('path').setAttribute('d','M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h8M8 16h5');
+   b.append(glyph);
+ }
+ const main=make('span',null,'decision-main');main.append(make('span',r.work_area,'row-meta'),make('strong',r.title));
+ const cp=checkpoint(r).values;const next=cp['接續動作']||cp['未完成事項']?.match(/^STEP\s+1[^；。]*/)?.[0];const box=make('span',null,'decision-next');
+ if(view==='topic')box.append(make('p',meaningful(r.reason)?excerpt(r.reason):'保留理由待確認'),make('span','待釐清：'+(meaningful(next)?excerpt(next):'尚未記錄'),'sub'));
+ else if(historical(r))box.append(make('p',excerpt(r.closure_summary||r.restart_condition||r.review_note||'查看歷史紀錄')));
+ else box.append(make('p',meaningful(next)?excerpt(next):'下一步待確認'));
+ const status=make('span',null,'decision-status');status.append(badge(r));if(historical(r)&&!r.work_state)status.firstChild.textContent='舊紀錄・'+state[r.status];
+ if(!r.work_state&&!historical(r)){status.firstChild.title=workLabel(r);status.firstChild.textContent='待確認';}
+ b.setAttribute('aria-controls','reader');b.setAttribute('aria-expanded',String(activeId===r.id));b.append(main,status,box);return b;
+}
+function filters(){
+ const select=$('project'),category=$('category'),prev=category.value;
+ if(!select.options.length){select.append(new Option('全部工作領域',''));fillAreas(select,'');}
+ const options=[...new Set(records.filter(r=>!isTestRecord(r)).map(o=>o.category))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+ category.replaceChildren(new Option('全部主題',''),...options.map(x=>new Option(x,x)));
+ category.value=options.includes(prev)?prev:'';
+}
+// Interface icons: Lucide 0.468.0, ISC license; full license bundled in assets/.
+const SCOUT={"left": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJtMTUgMTgtNi02IDYtNiIgLz4KPC9zdmc+Cg==", "right": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJtOSAxOCA2LTYtNi02IiAvPgo8L3N2Zz4K", "search": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8Y2lyY2xlIGN4PSIxMSIgY3k9IjExIiByPSI4IiAvPgogIDxwYXRoIGQ9Im0yMSAyMS00LjMtNC4zIiAvPgo8L3N2Zz4K", "copy": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cmVjdCB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHg9IjgiIHk9IjgiIHJ4PSIyIiByeT0iMiIgLz4KICA8cGF0aCBkPSJNNCAxNmMtMS4xIDAtMi0uOS0yLTJWNGMwLTEuMS45LTIgMi0yaDEwYzEuMSAwIDIgLjkgMiAyIiAvPgo8L3N2Zz4K", "pen": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJNMTUuNzA3IDIxLjI5M2ExIDEgMCAwIDEtMS40MTQgMGwtMS41ODYtMS41ODZhMSAxIDAgMCAxIDAtMS40MTRsNS41ODYtNS41ODZhMSAxIDAgMCAxIDEuNDE0IDBsMS41ODYgMS41ODZhMSAxIDAgMCAxIDAgMS40MTR6IiAvPgogIDxwYXRoIGQ9Im0xOCAxMy0xLjM3NS02Ljg3NGExIDEgMCAwIDAtLjc0Ni0uNzc2TDMuMjM1IDIuMDI4YTEgMSAwIDAgMC0xLjIwNyAxLjIwN0w1LjM1IDE1Ljg3OWExIDEgMCAwIDAgLjc3Ni43NDZMMTMgMTgiIC8+CiAgPHBhdGggZD0ibTIuMyAyLjMgNy4yODYgNy4yODYiIC8+CiAgPGNpcmNsZSBjeD0iMTEiIGN5PSIxMSIgcj0iMiIgLz4KPC9zdmc+Cg==", "link": "data:image/svg+xml;base64,PHN2ZwogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9ImN1cnJlbnRDb2xvciIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJNMTAgMTNhNSA1IDAgMCAwIDcuNTQuNTRsMy0zYTUgNSAwIDAgMC03LjA3LTcuMDdsLTEuNzIgMS43MSIgLz4KICA8cGF0aCBkPSJNMTQgMTFhNSA1IDAgMCAwLTcuNTQtLjU0bC0zIDNhNSA1IDAgMCAwIDcuMDcgNy4wN2wxLjcxLTEuNzEiIC8+Cjwvc3ZnPgo="};
+function icon(name){const img=make('img',null,'icon');img.alt='';img.src=SCOUT[name];return img;}
+function linkTo(r,mode='pushState'){const u=new URL(location.href);if(r){u.searchParams.set('item',r.id);u.searchParams.set('tab',kind);}else {u.searchParams.delete('item');u.searchParams.set('tab',kind);}if(u.href!==location.href)history[mode](null,'',u);}
+function rowFor(id){return [...$('result').querySelectorAll('[data-id]')].find(b=>b.dataset.id===id);}
+function focusReader(){const a=$('reader');a.scrollTop=0;a.querySelector('h1')?.focus({preventScroll:true});}
+function choose(r){
+ const top=rowFor(r.id)?.getBoundingClientRect().top;
+ if(!activeId||desktop.matches)listY=window.scrollY;
+ activeId=r.id;linkTo(r);render();
+ if(desktop.matches&&top!=null){const after=rowFor(r.id)?.getBoundingClientRect().top;if(after!=null)window.scrollBy(0,after-top);}
+ else window.scrollTo(0,0);
+ focusReader();
+}
+function listView(){
+ const previous=activeId;activeId=null;linkTo(null);render();
+ window.scrollTo(0,listY);rowFor(previous)?.focus({preventScroll:true});
+}
+function badge(r){const b=make('span',workLabel(r),'badge');b.dataset.work=r.work_state??'unconfirmed';return b;}
+function copyPrompt(r,article){return async()=>{const value=promptText(r);try{await navigator.clipboard.writeText(value);msg(r.origin?'已複製，請貼回原始對話。':'已複製；尚無原始對話連結，接續前請先核對脈絡。');}catch{const prior=article.querySelector('.copyFallback');const ta=prior||make('textarea',null,'copyFallback');ta.value=value;if(!prior)article.append(ta);ta.focus();ta.select();msg('剪貼簿權限受限，已選取完整指令。');}}}
+function render(){
+ const active=records.find(r=>r.id===activeId);
+ for(const a of document.querySelectorAll('[data-hub-tab]')){if(a.dataset.hubTab===kind)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+ const headings={focus:['本週聚焦','只看這週已選定、值得投入的工作。'],topic:['待討論','先看為什麼值得談，以及還有哪個問題要釐清。'],task:['待辦事項','先看下一步，再決定要推進哪一件。'],history:['歷史紀錄','查閱已完成、已擱置、已終止、已封存與垃圾桶的議題。']};
+ [$('list-title').textContent,$('list-description').textContent]=headings[kind];
+ $('layout').classList.toggle('has-detail',!!active);$('reader').hidden=!active;
+ $('nextLabel').textContent=kind==='topic'?'討論價值／待釐清問題':kind==='history'?'結案成果／檢視條件':'下一步行動';
+ const q=$('q').value.trim().normalize('NFKC').toLowerCase();
+ const matchesView=r=>kind==='history'?historical(r):kind==='focus'?(!historical(r)&&r.focus_week===currentWeek()):(!historical(r)&&r.kind===kind);
+ const results=records.filter(r=>!isTestRecord(r)&&matchesView(r)&&filterMatch(r,$('status').value)&&(!$('project').value||$('project').value===r.work_area)&&(!$('category').value||$('category').value===r.category)&&(!q||r.work_area.normalize('NFKC').toLowerCase().includes(q)||canonicalProject(r.project)?.toLowerCase().includes(q)||Object.keys(labels).some(k=>String(r[k]??'').normalize('NFKC').toLowerCase().includes(q))));
+ $('tableHead').hidden=!results.length;
+ $('result').replaceChildren();
+ if(!results.length){
+   const blank=make('div',null,'empty');
+   if(kind==='focus'&&!records.some(r=>!isTestRecord(r)&&matchesView(r))){
+     blank.append(make('strong','本週尚未選定議題'));
+     const tip=make('p','從');
+     for(const [tab,label] of [['topic','待討論'],['task','待辦事項']]){
+       const link=make('a',label);link.href='/?tab='+tab;
+       tip.append(' ',link,tab==='topic'?' 或':' ');
+     }
+     tip.append('開啟議題，再選「加入本週聚焦」。');blank.append(tip);
+   }else blank.textContent='找不到符合條件的紀錄。';
+   $('result').append(blank);
+ }
+ for(const r of results)$('result').append(decisionRow(r,kind));
+ for(const link of document.querySelectorAll('[data-hub-tab]')){
+   const key=link.dataset.hubTab;
+   if(key==='task'||key==='topic'){
+     let count=link.querySelector('.count');
+     if(!count){count=make('span',null,'count');link.append(count);}
+     count.textContent=records.filter(r=>!isTestRecord(r)&&!historical(r)&&r.kind===key).length;
+   }
+ }
+ if(active)renderArticle(active);
+ else $('reader').replaceChildren();
+}
+function renderArticle(r){const article=$('reader');article.dataset.status=r.status;article.replaceChildren();
+ const top=make('div',null,'reader-top');
+ const backButton=button('',listView);backButton.className='close-reader';backButton.setAttribute('aria-label','返回議題列表');backButton.title='返回議題列表';backButton.append(icon('left'),document.createTextNode('返回議題列表'));top.append(backButton);
+ const title=make('h1',r.title);title.tabIndex=-1;
+ const kicker=make('div',null,'kicker');kicker.append(make('span',r.work_area,'sub'),badge(r),make('span','更新 '+format(r.updated_at),'sub'));article.append(top,title,kicker);
+ const cp=checkpoint(r);const vals=cp.values;
+ const next=vals['接續動作']||vals['未完成事項']?.match(/^STEP\s+1[^；。]*/)?.[0]||(!Object.keys(vals).length?r.next:null);
+ const lead=make('section',null,'lead');if(historical(r))lead.append(make('h2',r.closure_summary?'結案成果':'歷史紀錄'),make('p',r.closure_summary||r.restart_condition||workLabel(r),'next-value'));else lead.append(make('h2','下一步行動'),make('p',meaningful(next)?next:'下一步待確認','next-value'));
+ const leadActions=make('div',null,'lead-actions');
+ const route=r.continuation;
+ const copy=button('',copyPrompt(r,article));copy.className='iconbutton';copy.append(icon('copy'),document.createTextNode('複製接續指令'));
+ let hint='';
+ if(route?.url){
+  const origin=make('a',route.mode==='bound'?'接續已綁定對話':'接續原對話','origin-link primary');origin.href=route.url;origin.target='_blank';origin.rel='noopener noreferrer';leadActions.append(origin);
+ }else if(route?.mode==='new'){
+  const start=make('a','開啟新對話','origin-link primary');
+  start.href='https://chatgpt.com/';start.target='_blank';start.rel='noopener noreferrer';
+  start.addEventListener('click',()=>showDiscussionCopy(r,article));
+  leadActions.append(start);
+  hint='開啟後貼上開場文字。建立對話後，請在編輯中填入原始 ChatGPT 對話網址完成綁定。';
+ }else{
+  leadActions.append(button('來源待確認',()=>openEdit(r)));
+  hint='尚未核實原始對話。點選「來源待確認」可補上私人對話網址。';
+ }
+ leadActions.append(copy);
+ const resume=make('section',null,'resume');resume.append(make('h2','接續工作'),leadActions);
+ if(hint)resume.append(make('p',hint,'start-hint'));article.append(lead);
+ const seen=new Set([r.title,next,'記下待辦：'+r.title,'保留待討論的點子：'+r.title].filter(Boolean).map(short));
+ const show=v=>v?.trim()&&!/^(未記錄[。.]?|手動新增，未填寫備註。)$/.test(v.trim())&&!seen.has(short(v))&&seen.add(short(v));
+ const reason=meaningful(r.reason)?r.reason:r.background;
+ if(show(reason))article.append(piece(reason===r.reason?'為什麼值得繼續':'原始備註',reason));
+ for(const label of resumeLabels.slice(0,2))if(show(vals[label]))article.append(piece(label,vals[label]));
+ const progress=make('details',null,'raw-context');progress.append(make('summary','已完成與未完成事項'));
+ for(const label of resumeLabels.slice(2,4))if(show(vals[label]))progress.append(piece(label,vals[label]));
+ if(progress.children.length>1)article.append(progress);
+ article.append(resume);const raw=make('details',null,'raw-context');raw.append(make('summary','背景、核心洞見與完整接續資料'),piece('前因後果',r.background||'未記錄。'),piece('核心洞見',r.insight||'未記錄。'),piece('保留原因',r.reason||'未記錄。'),piece('既有接續紀錄',cp.original||'未記錄。'));article.append(raw);
+ const source=make('details',null,'source raw-context');source.append(make('summary','來源、專案與版本'));function reference(label,url){const a=make('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
+ if(route?.url)source.append(reference('查看原始對話',route.url));
+ if(r.source&&r.source!==r.origin){source.append(make('h3','參考資料'),reference('開啟參考資料',r.source));}
+ if(r.follow_up_sources?.length){const group=make('section',null,'followups');group.append(make('h3','後續討論'));for(const [n,u] of r.follow_up_sources.entries()){const row=make('p');row.append(reference('開啟後續對話 '+(n+1),u));group.append(row);}source.append(group);}
+ source.append(make('p','來源專案：'+r.project+' · 建立 '+format(r.created_at)+' · 更新 '+format(r.updated_at)+' · 版本 '+r.revision,'sub'));article.append(source);
+ if(r.related_id){const link=reference('開啟相關議題','/?item='+encodeURIComponent(r.related_id));article.append(link);}
+ if(show(r.review_note))article.append(piece('待確認',r.review_note));
+ if(r.review_date||r.restart_condition)article.append(piece('重新啟動', [r.review_date&&'下次檢視：'+r.review_date,r.restart_condition].filter(Boolean).join('｜')));
+ if((r.closure_summary&&!historical(r))||r.asset_url){const c=piece('結案成果',historical(r)?'':r.closure_summary||'以正式資產為準');if(r.asset_url)c.append(reference('開啟正式資產',r.asset_url));article.append(c);}
+ if(r.history?.length){const d=make('details',null,'work-history');d.append(make('summary','更新歷史（'+r.history.length+'）'));for(const x of [...r.history].reverse()){const row=make('details');row.append(make('summary','V'+x.revision+' · '+format(x.at)+' · '+x.note),make('pre',Object.entries(x.before).map(([k,v])=>(historyNames[k]||'其他紀錄')+'：'+oldValue(k,v)).join('\n')));d.append(row);}article.append(d);}
+ const act=make('div',null,'actions low');
+ const lifecycle=async(action,confirm)=>{try{await window.boardOwner(action,{id:r.id,revision:r.revision,confirm});activeId=null;if(action==='archive'||action==='trash'||action==='purge')kind='history';else if(action==='unarchive')kind=r.kind;linkTo(null);statusOptions();await load();msg('已保存並讀回。');}catch(e){msg(e.message);}};
+ if(r.lifecycle==='trash'){
+  act.append(button('復原',()=>lifecycle('restore')),button('永久刪除',async()=>{if(await window.confirmLifecycle('永久刪除','只從此看板移除。既有備份可能仍保留副本。請輸入完整議題名稱：'+r.title,r.title))await lifecycle('purge',r.title);}));
+ }else{
+  act.append(button('編輯工作狀態／內容',()=>openEdit(r)));
+  act.append(r.lifecycle==='archived'?button('解除封存',()=>lifecycle('unarchive')):button('封存',()=>lifecycle('archive')));
+  act.append(button('移到垃圾桶',async()=>{if(await window.confirmLifecycle('移到垃圾桶','之後可以從垃圾桶復原。'))await lifecycle('trash');}));
+ }
+ if(r.lifecycle==='active'&&r.work_state==='deferred'&&!isTestRecord(r))act.append(button('重新啟動',()=>{if(confirm('重新啟動這筆議題，將它移回主要工作？'))patchRecord(r,{work_state:'not_started',change_note:'由看板重新啟動擱置議題'}); }));
+ if(r.status==='open'&&!isTestRecord(r))act.append(button(r.focus_week===currentWeek()?'移出本週聚焦':'加入本週聚焦',()=>patchRecord(r,{_ownerFocus:r.focus_week!==currentWeek(),change_note:'本週聚焦調整'})));
+ article.append(act);
+}
+async function load(){records=(await api()).items;const id=activeId||new URL(location.href).searchParams.get('item');if(id&&!records.some(r=>r.id===id)&&/^[0-9a-f-]{36}$/.test(id)){try{records.push(await api('/'+id));}catch(e){msg(e.message);}}filters();render();}
+async function patchRecord(r,changes){try{await api('/'+r.id,'PATCH',{revision:r.revision,changes});await load();msg('已保存並讀回。');}catch(e){msg(e.message);await load().catch(()=>{});}}
+function openEdit(r=null){editing=r;$('formTitle').textContent=r?'編輯紀錄':'新增紀錄';$('formFields').replaceChildren();$('error').textContent='';const l=make('label','類型'),sel=make('select');sel.name='kind';sel.append(new Option('待討論議題','topic'),new Option('待辦事項','task'));sel.value=r?.kind??(kind==='task'?'task':'topic');l.append(sel);$('formFields').append(l);
+const areaLabel=make('label','工作領域'),areaSelect=make('select');areaSelect.name='work_area';fillAreas(areaSelect,r?.work_area||'尚未分類');areaLabel.append(areaSelect);$('formFields').append(areaLabel);
+const extra=[['related_id','關聯原議題編號（獨立工作才填）','text'],['review_date','下次檢視日期','date'],['restart_condition','重新啟動條件','text'],['review_note','待確認事項','text'],['closure_summary','結案成果摘要','text'],['asset_url','正式資產連結','url'],['change_note','這次更新說明','text']];
+if(r){const wl=make('label','工作狀態'),ws=make('select');ws.name='work_state';ws.append(new Option('保留原狀態',''),...Object.entries(workLabels).map(([k,v])=>new Option(v,k)));ws.value=r.work_state||'';wl.append(ws);$('formFields').append(wl);}
+for(const [key,name,type] of extra){const el=make('label',name),input=make('input');input.name=key;input.type=type;input.value=r?.[key]||'';input.maxLength=key==='closure_summary'?1500:key==='asset_url'?1000:key==='restart_condition'?800:1200;el.append(input);$('formFields').append(el);}
+
+for(const [key,name] of Object.entries(labels)){const label=make('label',name),field=make(['background','insight','reason','next'].includes(key)?'textarea':'input');field.name=key;field.required=!['source','project'].includes(key);if(key==='project'){field.readOnly=!!r;field.placeholder='選填，保留原始專案名稱';}if(key==='source')field.type='url';field.value=r?.[key]??'';label.append(field);$('formFields').append(label);}const sourceFields=[['origin','原始 ChatGPT 對話網址（可稍後補）',r?.origin??''],['follow_up_source','新增後續對話網址（選填）','']];for(const [key,name,value] of sourceFields){const label=make('label',name),field=make('input');field.name=key;field.type='url';field.placeholder='https://chatgpt.com/c/…';field.value=value;if(key==='origin'&&r?.continuation?.url)field.readOnly=true;label.append(field);$('formFields').append(label);}$('dialog').showModal();}
+$('form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$('error').textContent='';try{const data=Object.fromEntries(new FormData(e.currentTarget));if(!data.project.trim()||editing)delete data.project;if(editing&&editing.work_area===data.work_area)delete data.work_area;if(data.follow_up_source.trim())data.follow_up_sources=[data.follow_up_source.trim()];delete data.follow_up_source;if(!data.origin.trim())delete data.origin;if(!data.work_state)delete data.work_state;for(const k of ['review_date','restart_condition','review_note','closure_summary','asset_url','related_id'])if(!data[k]&&!editing?.[k])delete data[k];const r=editing?await api('/'+editing.id,'PATCH',{revision:editing.revision,changes:data}):await api('','POST',data);kind=historical(r)?'history':r.kind;activeId=r.id;linkTo(r);statusOptions();for(const k of ['q','project','category','status'])$(k).value='';await load();$('dialog').close();msg(r.origin?'已保存並讀回最新版本。':'已保存並讀回；未取得原始對話連結。');}catch(e){$('error').textContent=e.message;}finally{b.disabled=false;}};
+for(const k of ['q','project','category','status'])$(k).addEventListener('input',render);
+let captureId=null,quickBusy=false;
+function openQuick(){
+ $('quickForm').reset();$('quickType').value=kind==='task'?'task':'idea';$('quickError').textContent='';
+ captureId=crypto.randomUUID();$('quickDialog').showModal();$('quickName').focus();
+}
+$('quickAdd').onclick=openQuick;
+const search=$('q'),find=$('find');
+function toggleSearch(on){
+ search.parentElement.classList.toggle('expanded',on);
+ find.setAttribute('aria-expanded',String(on));
+ if(on)search.focus();
+}
+find.onclick=()=>toggleSearch(true);
+search.onblur=()=>{if(!search.value)toggleSearch(false)};
+document.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')&&$('list').offsetWidth){e.preventDefault();toggleSearch(true);}
+});
+$('quickCancel').onclick=()=>{if(!quickBusy)$('quickDialog').close();};
+$('quickDialog').addEventListener('cancel',e=>{if(quickBusy)e.preventDefault();});
+$('quickForm').onsubmit=async e=>{
+ e.preventDefault();if(quickBusy)return;
+ const data=Object.fromEntries(new FormData(e.currentTarget));data.title=data.title.trim();
+ if(!data.title){$('quickError').textContent='請輸入標題。';$('quickName').focus();return;}
+ data.capture_id=captureId;quickBusy=true;$('quickSave').disabled=true;$('quickCancel').disabled=true;$('quickError').textContent='';
+ try{
+   const r=await api('/quick-add','POST',data);
+   const existing=records.findIndex(x=>x.id===r.id);
+   if(existing<0)records.unshift(r);else records[existing]=r;
+   kind=r.kind;activeId=r.id;listY=0;statusOptions();
+   for(const k of ['q','project','category','status'])$(k).value='';
+   filters();linkTo(r);render();$('quickDialog').close();
+   window.scrollTo(0,0);$('reader').querySelector('h1')?.focus();
+   msg(r.kind==='task'?'已加入待辦事項。':'點子已加入待討論。');
+ }catch(e){$('quickError').textContent=e.message;}
+ finally{quickBusy=false;$('quickSave').disabled=false;$('quickCancel').disabled=false;}
+};
+$('add').onclick=()=>openEdit();$('cancel').onclick=()=>$('dialog').close();
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeId&&!document.querySelector('dialog[open]'))listView();});
+function syncFromUrl(){
+ const id=new URL(location.href).searchParams.get('item'),r=records.find(x=>x.id===id),previous=activeId,oldKind=kind;
+ activeId=r?.id??null;kind=urlTab()||(r?(historical(r)?'history':r.kind):'focus');
+ if(oldKind!==kind||!$('status').options.length)statusOptions();
+ render();if(activeId)focusReader();else if(previous){window.scrollTo(0,listY);rowFor(previous)?.focus({preventScroll:true});}
+}
+window.addEventListener('popstate',syncFromUrl);
+for(const a of document.querySelectorAll('[data-hub-tab]'))a.addEventListener('click',e=>{
+ if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+ e.preventDefault();history.pushState(null,'',a.href);syncFromUrl();
+});
+window.boardReload=async()=>{await load();syncFromUrl();};
+
+(async()=>{
+ statusOptions();render();
+ await window.boardUnlock();
+ const url=new URL(location.href);
+ if(url.searchParams.get('add')==='1'&&!activeId){url.searchParams.delete('add');history.replaceState(null,'',url);openQuick();}
+})();

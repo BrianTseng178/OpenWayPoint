@@ -1,0 +1,77 @@
+(()=>{
+let key='';
+const $=id=>document.getElementById(id);
+const goodOrigin=v=>{try{const u=new URL(v);return u.origin==='https://chatgpt.com'&&/^\/(?:g\/g-p-[a-z0-9-]+\/)?c\/[a-f0-9-]{36}\/?$/i.test(u.pathname)?u.origin+u.pathname:''}catch{return ''}};
+const goodLink=v=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}};
+function present(r){
+ const b=r.board??{},life=r.state??'active';
+ const work=life==='trash'?'trash':life==='archived'?'archived':r.completed?'completed':b.work_state||'not_started';
+ const status=life!=='active'||['deferred','terminated'].includes(work)?'archived':work==='completed'?'done':'open';
+ const origin=goodOrigin(b.origin)||goodOrigin(r.source);
+ const next=[...r.history].reverse().find(x=>x.next)?.next??'';
+ const nextText=next.startsWith('接續動作：')||next.includes('原始目的：')?next:'接續動作：'+next;
+ const events=r.history.map((h,i)=>({revision:i+1,at:h.at,note:h.note||({archive:'封存',unarchive:'解除封存',trash:'移到垃圾桶',restore:'復原',complete:'完成',reopen:'重新啟動',update_topic:'更新進度'})[h.action]||'建立',before:h.before??{...(h.next?{next:h.next}:{}),...(h.decision?{insight:h.decision}:{})}}));
+ const continuation=origin?{mode:'bound',url:origin}:b.capture_id?{mode:'new'}:{mode:'missing'};
+ return {id:r.id,title:r.title,lifecycle:life,work_state:work,status,kind:r.kind==='task'?'task':'topic',work_area:r.area||'尚未分類',project:b.project||'',category:b.category||'一般',background:r.context||'',reason:b.reason||'',insight:b.insight||'',next:nextText,source:goodLink(r.source),origin,created_at:r.history[0]?.at||new Date(0).toISOString(),updated_at:r.history.at(-1)?.at||new Date(0).toISOString(),revision:r.revision,history:events,continuation,focus_week:b.focus_week||'',review_note:b.review_note||'',review_date:b.review_date||'',restart_condition:b.restart_condition||'',closure_summary:b.closure_summary||'',asset_url:goodLink(b.asset_url),related_id:b.related_id||'',follow_up_sources:(b.follow_up_sources??[]).map(goodOrigin).filter(Boolean)};
+}
+async function owner(action,input={}){
+ if(!key)throw Error('請先解鎖。');
+ const r=await fetch('/owner',{method:'POST',headers:{'content-type':'application/json','x-owner':key},cache:'no-store',body:JSON.stringify({action,input})});
+ const x=await r.json();
+ if(!r.ok)throw Error(r.status===401?'擁有者金鑰不正確。':(x.error||'操作未完成。'));
+ return x;
+}
+window.boardOwner=owner;
+window.boardUnlock=()=>{$('unlock').showModal();$('keyField').focus();};
+$('unlock').addEventListener('cancel',e=>e.preventDefault());
+$('unlockForm').onsubmit=async e=>{
+ e.preventDefault();key=$('keyField').value.trim();$('unlockError').textContent='';
+ try{await window.boardReload();$('keyField').value='';$('unlock').close();}catch(err){key='';$('unlockError').textContent=err.message;}
+};
+window.boardAPI=async(path='',method='GET',data)=>{
+ if(method==='GET'){
+  const rows=(await owner('list')).map(present).sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+  if(!path)return {items:rows};
+  const r=rows.find(x=>path==='/'+x.id);if(!r)throw Error('議題不存在。');return r;
+ }
+ if(method==='PATCH')return present(await owner('board_patch',{id:path.slice(1),...data}));
+ if(method==='POST'){
+  if(path==='/quick-add')data={title:data.title,kind:data.type==='task'?'task':'topic',capture_id:data.capture_id,work_area:data.work_area,background:data.note||'手動新增，未填寫備註。',next:'下一步待確認'};
+  return present(await owner('board_create',data));
+ }
+ throw Error('不支援此操作。');
+};
+window.confirmLifecycle=(title,message,exact)=>{
+ const d=$('lifecycle-dialog'),field=$('lifecycle-confirm'),apply=$('lifecycle-apply');
+ $('lifecycle-title').textContent=title;$('lifecycle-message').textContent=message;
+ $('lifecycle-label').hidden=exact===undefined;field.value='';apply.disabled=exact!==undefined;
+ field.oninput=()=>{apply.disabled=field.value!==exact};d.returnValue='cancel';d.showModal();
+ return new Promise(resolve=>d.addEventListener('close',()=>{
+  const confirmed=d.returnValue==='confirm'&&(exact===undefined||field.value===exact);field.value='';resolve(confirmed);
+ },{once:true}));
+};
+const report=e=>$('settingsNotice').textContent=e.message;
+const run=(fn)=>()=>Promise.resolve().then(fn).catch(report);
+$('pairSettings').onclick=()=>{$('pairCode').hidden=true;$('pairCode').value='';$('settingsNotice').textContent='';$('settingsDialog').showModal()};
+$('settingsDialog').addEventListener('close',()=>{$('pairCode').value='';$('pairCode').hidden=true});
+$('pair').onclick=run(async()=>{
+ if(!await window.confirmLifecycle('重新配對','原有 ChatGPT 授權將會撤銷。'))return;
+ const w=await owner('new_pairing_code');$('pairCode').value=w.pin;$('pairCode').hidden=false;$('pairCode').select();$('settingsNotice').textContent='一次性配對碼有效 15 分鐘。';
+});
+$('disconnect').onclick=run(async()=>{if(await window.confirmLifecycle('撤銷 ChatGPT 連線','現有議題不會刪除。')){await owner('disconnect_chatgpt');$('settingsNotice').textContent='已撤銷。';}});
+async function dl(a,name){
+ const obj=await owner(a);
+ const u=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));
+ const e=document.createElement('a');e.href=u;e.download=name;e.click();setTimeout(()=>URL.revokeObjectURL(u),5000);
+}
+$('export').onclick=run(()=>dl('list','openwaypoint.json'));
+$('backup').onclick=run(()=>dl('backup','openwaypoint.backup'));
+$('restore').onclick=()=>$('backupFile').click();
+$('backupFile').onchange=run(async()=>{
+ const el=$('backupFile');try{const f=el.files[0];if(!f)return;if(f.size>480000)throw Error('備份太大。');
+ if(!await window.confirmLifecycle('復原備份','只補上缺少的議題，不會覆蓋現有紀錄。'))return;
+ const {snapshot}=JSON.parse(await f.text());
+ const r=await owner('restore_backup',{snapshot});await window.boardReload();$('settingsNotice').textContent='已復原 '+r.restored+' 筆。';}finally{el.value=''}
+});
+$('lock').onclick=()=>location.reload();
+})();
