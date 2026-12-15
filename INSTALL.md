@@ -6,7 +6,7 @@ This is a self-hosted, single-owner alpha. You'll set up a private board on your
 
 ## 1. Check ChatGPT before you install anything
 
-On **ChatGPT web** in the account and workspace you intend to use, open **Plugins → + → Add custom MCP server**. Stop before creating anything.
+On **ChatGPT web** in the account and workspace you intend to use, open **Plugins → + → Add custom MCP server**. On the legacy interface, check **Settings → Apps → Create** if available in your workspace. Stop before creating anything.
 
 - **No custom server option, or only search/read access?** Stop here if you need ChatGPT to save topics. Ordinary app access is not enough. You can still choose to install just the web board and enter topics manually.
 - **Can you connect your own HTTPS server with OAuth and use write actions?** Check your workspace permissions. If you already have a trusted custom app, check whether it offers a write action; don't run it to check. If policy is unclear, confirm with your admin first.
@@ -92,7 +92,7 @@ On macOS, copy the **owner key** without printing it:
 pbcopy < .local/owner.txt
 ```
 
-Paste it only into your **Board** address → **解鎖** (Unlock), and save a copy in a private password manager. Clear your clipboard afterwards. Never put it in ChatGPT. Keep `.local/` and `wrangler.json` private. Reloading or closing the board tab locks it. For **board-only** use, choose **快速新增** (Quick add) and stop here.
+Paste it only into your **Board** address → **解鎖** (Unlock), and save a copy in a private password manager. Clear your clipboard afterwards. Never put it in ChatGPT. Keep `.local/` and `wrangler.json` private. Reloading or closing the board tab locks it. For **board-only** use, skip step 4. Choose **＋新增**, save a topic, then open it and choose **編輯工作狀態／內容**. Fill the required fields and the next step. To connect it to a chat without the plugin, also paste its verified private URL into **原始 ChatGPT 對話網址（可稍後補）**. Save, then click **接續已綁定對話** and verify the same chat opens.
 
 ## 4. Pair ChatGPT
 
