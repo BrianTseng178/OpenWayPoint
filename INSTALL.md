@@ -1,37 +1,128 @@
-# Install OpenWayPoint
+# Your first OpenWayPoint topic
 
-## Before installing
+[繁體中文](INSTALL.zh-TW.md) · [Overview](README.md) · [Release v0.1.0-alpha.2](https://github.com/BrianTseng178/OpenWayPoint/releases/tag/v0.1.0-alpha.2)
 
-1. Use a current supported Node.js runtime with built-in fetch and the official [Cloudflare Wrangler](https://developers.cloudflare.com/workers/wrangler/install-and-update/). The tested CLI pair is Node.js 25.7.0 and Wrangler 4.96.0. Check the current Node support policy before choosing a runtime; Node 24 LTS is a sensible default but has not been part of this run.
-2. Verify the Workers Free plan, an available D1 database slot, and your workers.dev subdomain in Cloudflare. Do not upgrade or enter payment details to finish this guide.
-3. Sign in interactively using Wrangler. The token must be able to create a Worker and D1 under the chosen account. If multiple accounts are available, set `CLOUDFLARE_ACCOUNT_ID` to the intended account in your private terminal, never in shared code. Use a separate account from unrelated production systems when possible.
-4. Unzip into a fresh private directory. Never deploy over an existing config or share terminal screenshots showing private paths or account data.
+This is a self-hosted, single-owner alpha. You'll set up a private board on your own Cloudflare account, connect ChatGPT and check that **one saved topic takes you back to the conversation where it began**. Board labels are in Traditional Chinese.
+
+## 1. Check ChatGPT before you install anything
+
+On **ChatGPT web** in the account and workspace you intend to use, open **Plugins → + → Add custom MCP server**. Stop before creating anything.
+
+- **No custom server option, or only search/read access?** Stop here if you need ChatGPT to save topics. Ordinary app access is not enough. You can still choose to install just the web board and enter topics manually.
+- **Can you connect your own HTTPS server with OAuth and use write actions?** Check your workspace permissions. If you already have a trusted custom app, check whether it offers a write action; don't run it to check. If policy is unclear, confirm with your admin first.
+- **Seeing the form is only a preliminary check.** One eligible Plus account passed this project's read/write test. [OpenAI's documentation](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) lists full custom MCP support for Business and Enterprise/Edu, not a guarantee for every Plus user. Only a successful connection, save and independent readback in steps 4–5 confirm your setup. Don't buy an upgrade for this guide.
+
+<details>
+<summary>See the actual ChatGPT custom MCP form</summary>
+
+![The empty custom MCP form with OAuth selected and no account information](docs/media/chatgpt-mcp-form.png)
+
+</details>
+
+## 2. Get the verified release
+
+These commands are for **macOS Terminal**. Use one window, one block at a time. If anything fails, stop. On Linux use `sha256sum -c SHA256SUMS` if `shasum` isn't installed. Do not use an existing deployment folder.
+
+1. Install the latest **Node.js 24 LTS** patch from [Node.js](https://nodejs.org/en/download) using the installer for your computer; npm comes with it. Reopen Terminal and verify you see `v24.x.x` and an npm version.
 
 ```sh
-wrangler login
-wrangler whoami
+node --version
+npm --version
+```
+
+2. Create a private folder. If it already exists, **stop** and check for an earlier installation.
+
+```sh
+umask 077
+mkdir "$HOME/openwaypoint-alpha2" && cd "$HOME/openwaypoint-alpha2"
+```
+
+3. Download the **named ZIP and SHA256SUMS** under [Release assets](https://github.com/BrianTseng178/OpenWayPoint/releases/tag/v0.1.0-alpha.2), not GitHub's auto-generated “Source code”. The following block downloads and checks both for you:
+
+```sh
+release="https://github.com/BrianTseng178/OpenWayPoint/releases/download/v0.1.0-alpha.2"
+zip="OpenWayPoint-v0.1.0-alpha.2.zip"
+curl -fL "$release/$zip" -o "$zip" &&
+curl -fL "$release/SHA256SUMS" -o SHA256SUMS &&
+shasum -a 256 -c SHA256SUMS
+```
+
+Continue only if the ZIP reports **OK**. The expected SHA-256 is `88b83011be00d7305bb20b29b9647cea4692c719e9ab3ed3db0f1ce56486802a`. A mismatch means **do not extract or run it**.
+
+```sh
+unzip OpenWayPoint-v0.1.0-alpha.2.zip &&
+cd OpenWayPoint-RC2-V24 &&
+ls install.mjs
+```
+
+4. Install [Wrangler](https://developers.cloudflare.com/workers/wrangler/install-and-update/), Cloudflare's deployment tool, in a separate local folder. Expect **4.96.0**. This uses the installer's supported CLI path; no global installation or administrator access is needed.
+
+```sh
+mkdir ../cli &&
+npm install --prefix ../cli --no-fund --no-audit wrangler@4.96.0 &&
+export OPENWAYPOINT_WRANGLER="$(cd ../cli && pwd)/node_modules/.bin/wrangler"
+"$OPENWAYPOINT_WRANGLER" --version
+```
+
+## 3. Create your board
+
+In your [Cloudflare dashboard](https://dash.cloudflare.com/), confirm **Workers Free**, an available **D1** database slot and an active **workers.dev** subdomain under Workers & Pages. If asked to pay, stop. Use an account where you can create a Worker and a D1 database.
+
+```sh
+"$OPENWAYPOINT_WRANGLER" login
+"$OPENWAYPOINT_WRANGLER" whoami
+```
+
+Sign in through the browser and verify the account shown in Terminal. If you have several accounts, set `export CLOUDFLARE_ACCOUNT_ID='YOUR_ACCOUNT_ID'` with the correct ID privately before continuing. Never share terminal screenshots containing account details.
+
+```sh
 node install.mjs --workers-free
 ```
 
-Type `FREE` only after checking the plan and account. Wrangler may ask to confirm initializing the newly created D1; confirm only the fresh database shown by the installer. Allow time for the edge deployment. If readiness fails after creation, inspect the generated `wrangler.json` and the exact new Worker in Cloudflare instead of creating a duplicate. No automatic resource deletion is performed.
+Type **FREE** only after checking the account and plan. This creates **one new Worker and one new D1 database**. If Wrangler asks to initialize a database, confirm only the new name printed under `New resources`. Wait for two addresses:
 
-## Pair and verify
+| Output | Where it goes |
+| --- | --- |
+| **Board** | Open this in your browser. Bookmark it privately. |
+| **MCP** | Enter this exact HTTPS URL ending in `/mcp` in ChatGPT. |
 
-1. Open the board URL shown by the installer. Use the owner key in the local `.local/owner.txt` file only on this board. Keep it in a private password manager. Never enter it in ChatGPT or send it to support.
-2. From the board, choose **連線與備份 → 取得 ChatGPT 配對碼**. This invalidates any existing ChatGPT authorizations and creates a one-time code valid for 15 minutes.
-3. If your own Plus environment exposes private custom MCP setup, follow the relevant flow in [OpenAI's custom MCP connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Add the `/mcp` URL printed by the installer. On your own Worker authorization page, enter the one-time code, not the owner key. Finish the ChatGPT consent flow. OpenAI's general full custom MCP documentation lists Business and Enterprise/Edu; The final RC2 candidate was verified on one eligible Plus account; this is not a guarantee for other Plus accounts. If your Plus account lacks the required connector/write controls, do not buy a subscription to work around it; the board still works independently.
-4. In a new chat, test one synthetic topic: save, read, update, then read again in another chat. Check its V2 and that V1 remains in history. ChatGPT may ask authorization for writes.
+On macOS, copy the **owner key** without printing it:
 
-**Disconnect:** use **連線與備份 → 撤銷 ChatGPT 連線** on your own board and remove the connection in ChatGPT. The board invalidates access and refresh credentials and unused pairing codes; removing the app in ChatGPT also removes it from your interface. New pairing uses a fresh code and does not delete topics. Rotating the board owner key and rotating the data encryption key are different operations; do not change the data key in place.
+```sh
+pbcopy < .local/owner.txt
+```
 
-## Upgrades and rollback
+Paste it only into your **Board** address → **解鎖** (Unlock), and save a copy in a private password manager. Clear your clipboard afterwards. Never put it in ChatGPT. Keep `.local/` and `wrangler.json` private. Reloading or closing the board tab locks it. For **board-only** use, choose **快速新增** (Quick add) and stop here.
 
-Keep the last tested source version, deployment ID, encrypted backup and key separately and privately. Review changes before deploying to the existing Worker. Do not reapply schema initialization to a used database. Rollback of code is distinct from restoring data. Do not restore a D1 Time Travel snapshot over the public live service: it may bring back old authorization state. For recovery, use a new instance and restore/verify under owner supervision; the in-app encrypted backup is tied to the original instance origin and key and is not a portable import. A plaintext JSON export is a reference copy, not an automatic restore.
+## 4. Pair ChatGPT
 
-## RC2 acceptance and RC1 rollback
-Re-pair from the owner board if the earlier integration only lists three tools. The new authorization should list four tools, including change_topic_state. Readback from Archive or Trash must explicitly request that state. To verify on a new install, use one clearly named synthetic topic; archive, unarchive, move to Trash, and restore using the same ID. Only test permanent deletion on that disposable record after typing its exact title on the board. The RC2 test harness (`lifecycle-live.mjs`) accepts only an isolated synthetic QA deployment; it intentionally rotates the test connection and permanently deletes its test record. Do not aim it at an existing workspace.
+1. In ChatGPT web, return to **Plugins → + → Add custom MCP server**. Name it **OpenWayPoint**, paste the **MCP** address, choose **OAuth**, review the risk notice and choose **Create as a plugin** only for your own server. Choose **Connect** if prompted. Labels may vary by account.
+2. In the unlocked board, open **連線與備份 → 取得 ChatGPT 配對碼** (Connections & backups → Get pairing code). Confirm **重新配對**. **Issuing a code revokes any previous ChatGPT connection** to this board. Copy the new single-use code within 15 minutes.
+3. Verify the **授權工作連線** (Authorize) page has the same hostname as your Board. Enter the **pairing code**, not your owner key or account password. Click **允許連線** and finish consent in ChatGPT.
+4. Review the tools. Expect `save_topic`, `find_topic`, `update_topic` and `change_topic_state`. These allow reading and modifying your topics, but not permanent deletion.
 
-For code rollback, return to the previous stable Worker or deploy its verified source without reinitializing D1. RC2 reuses the RC1 state model and encrypted record format; rollback does not reverse work that was intentionally deleted. RC1 OAuth grants retain their prior scope until an owner issues a new code and re-pairs.
+![The real board menu: Get ChatGPT pairing code, with no code shown](docs/media/pairing-confirm.png)
 
-## Open the board
-Visit the printed board URL and unlock with the owner key. The browser keeps that key only in the current tab's memory. Use “連線與備份” to issue or revoke ChatGPT pairing and manage local exports or encrypted backups. The work board has four views: focus, discussion, tasks, and history; the historical intelligence integration of the private reference is not included.
+## 5. Save one topic and return to this exact chat
+
+1. Start a regular, saved conversation in ChatGPT web. Send a first message, for example: *“For a fictional notebook app, should we test a one-time purchase or a subscription?”*
+2. Once the chat has its own address, copy the **private address from the browser bar** (`https://chatgpt.com/c/…`). Do not create a public Share link. In our live test, asking only “save this for discussion” created the record **without** its URL. Select your connected **OpenWayPoint** plugin (type `@` and choose it if needed), then paste the URL into the prompt below:
+
+> Use OpenWayPoint to save this for discussion. Title: Notebook pricing. Area: Work. Kind: discussion. Context: A fictional notebook app is considering a one-time purchase or a subscription. Next: Compare how each affects the first purchase. Set source to [paste this chat's private URL here]. Use save_topic once, then find_topic by ID and report the saved title, next step and source.
+
+3. Review any write prompt. On the board, reopen or refresh and unlock if necessary. Select **待討論** (Discussions) → **Notebook pricing**. Check there is **one** matching record and its next step is correct.
+4. Click **接續已綁定對話** or **接續原對話**. You should see the **same original message and address** while signed in to the same ChatGPT account. This opens the chat; it does not send a new message. A “saved” chat reply alone is not a pass.
+
+## If something goes wrong
+
+| Symptom | What to do |
+| --- | --- |
+| `node`, `npm` or Wrangler not found | Reopen Terminal after installing Node. If you closed the window after step 2, return to `cd "$HOME/openwaypoint-alpha2/OpenWayPoint-RC2-V24"` and repeat just the `export OPENWAYPOINT_WRANGLER=…` line. |
+| Installer refuses the folder, or deployment readiness fails | Do not start a second install. Check the existing Worker and database names against `wrangler.json`. DNS activation may take time; see [recovery](MAINTENANCE.md). |
+| Pairing expired or read-only | Check the exact `/mcp` URL and write permissions. If the code is expired, issue a new one and reconnect. A fresh code cannot override account restrictions. |
+| Topic missing or title taken | Check the selected plugin, search the existing topic with `find_topic` and clear board filters before retrying. Do not save a second copy. |
+| No return link | On that same topic choose **編輯工作狀態／內容** → **原始 ChatGPT 對話網址（可稍後補）**. Paste the verified private URL, complete any required context fields and **儲存**. Verify before binding; a bound original cannot be replaced in the editor. A link cannot restore a deleted chat or grant access. |
+
+**Disconnect:** on the board choose **連線與備份 → 撤銷 ChatGPT 連線**, then remove the plugin in ChatGPT. Topics remain on the board.
+
+[Privacy & retention](PRIVACY.md) · [Security](SECURITY.md) · [Maintenance](MAINTENANCE.md) · [MIT license](LICENSE)
