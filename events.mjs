@@ -18,14 +18,14 @@ export const taskEvents = Object.freeze([
  },
  {
   name:'task.completed',
-  description:'A task delegated from this conversation has completed. Retrieve its full result with get_task_result using task_id.',
+  description:'Subscribe to the task created in this conversation. Requires the one-time origin_token returned by create_task; retrieve the completed result with get_task_result.',
   delivery:['webhook'],
   inputSchema:{type:'object',properties:{task_id:{type:'string',minLength:1,maxLength:128},origin_token:{type:'string',minLength:43,maxLength:43}},required:['task_id','origin_token'],additionalProperties:false},
   payloadSchema:{type:'object',properties:{task_id:{type:'string'},status:{type:'string',enum:['completed']}},required:['task_id','status'],additionalProperties:false}
  },
  {
   name:'task.failed',
-  description:'A task delegated from this conversation has failed. Retrieve its failure details with get_task.',
+  description:'Subscribe to failure of the task created in this conversation. Requires the one-time origin_token returned by create_task; retrieve failure details with get_task.',
   delivery:['webhook'],
   inputSchema:{type:'object',properties:{task_id:{type:'string',minLength:1,maxLength:128},origin_token:{type:'string',minLength:43,maxLength:43}},required:['task_id','origin_token'],additionalProperties:false},
   payloadSchema:{type:'object',properties:{task_id:{type:'string'},status:{type:'string',enum:['failed']}},required:['task_id','status'],additionalProperties:false}
