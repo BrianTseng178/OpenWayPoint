@@ -75,7 +75,8 @@ export async function subscribeEvent(state,{owner,principal,params,verifyCallbac
  if(name==='task.completed'||name==='task.failed'){
   boundTask=state.tasks.find(t=>t.owner===owner&&t.taskId===args.task_id);
   if(!boundTask)fail('not_found','Task not found for this completion subscription');
-  if(typeof args.origin_token!=='string'||createHash('sha256').update(args.origin_token).digest('hex')!==boundTask.originTokenHash)fail('unauthorized','Invalid task origin capability');\n  if(boundTask.originSubscriptionId&&boundTask.originSubscriptionId!==id)fail('conflict','This task is already bound to another originating conversation');
+  if(typeof args.origin_token!=='string'||createHash('sha256').update(args.origin_token).digest('hex')!==boundTask.originTokenHash)fail('unauthorized','Invalid task origin capability');
+  if(boundTask.originSubscriptionId&&boundTask.originSubscriptionId!==id)fail('conflict','This task is already bound to another originating conversation');
  }
  const cacheKey=principal+'\n'+delivery.url;
  const cached=state.verifiedCallbacks.find(v=>v.key===cacheKey&&v.expiresAt>now);
