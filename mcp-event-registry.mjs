@@ -181,6 +181,8 @@ export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
 export function takeDueDeliveries(state,{now=Date.now(),limit=20,leaseMs=30000}={}){
  ensureState(state);
  if(!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(leaseMs)||leaseMs<10000||leaseMs>120000)fail('invalid_params','Invalid outbox claim parameters');
+ const active=new Set(state.subscriptions.filter(s=>s.status==='active'&&s.expiresAt>now).map(s=>s.id));
+ state.outbox=state.outbox.filter(o=>active.has(o.subscriptionId));
  const due=state.outbox.filter(o=>o.status==='pending'&&o.nextAttemptAt<=now&&(!o.leaseUntil||o.leaseUntil<=now)).slice(0,limit);
  for(const item of due){item.leaseToken=randomBytes(16).toString('hex');item.leaseUntil=now+leaseMs;}
  return due.map(item=>structuredClone(item));
