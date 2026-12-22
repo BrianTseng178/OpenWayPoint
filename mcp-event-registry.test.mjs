@@ -31,9 +31,11 @@ test('subscription verifies callback, persists identity, refreshes idempotently 
 
 test('subscription rejects invalid event filters and unverified callbacks',async()=>{
  const state=blank();
+ const task=createTask(state,{owner,queueId:'main',title:'Invalid callback',brief:'brief',idempotencyKey:'invalid-callback'});
+ const args={task_id:task.taskId,origin_token:task.originToken};
  await assert.rejects(()=>subscribeEvent(state,{owner,principal,params:params('task.completed',{queue_id:'q'}),verifyCallback:verify}),/Subscription arguments/);
- await assert.rejects(()=>subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:'x'},'http://localhost/callback'),verifyCallback:verify}),/Invalid webhook/);
- await assert.rejects(()=>subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:'x'}),verifyCallback:async()=>({accepted:true,challenge:'wrong'})}),/challenge_failed/);
+ await assert.rejects(()=>subscribeEvent(state,{owner,principal,params:params('task.completed',args,'http://localhost/callback'),verifyCallback:verify}),/Invalid webhook/);
+ await assert.rejects(()=>subscribeEvent(state,{owner,principal,params:params('task.completed',args),verifyCallback:async()=>({accepted:true,challenge:'wrong'})}),/challenge_failed/);
 });
 
 test('tasks route to exact filters and replay completion when origin subscribes late',async()=>{
