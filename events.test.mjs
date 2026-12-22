@@ -8,7 +8,7 @@ import {
 
 test('event catalog exposes task routing events with narrow filters',()=>{
  assert.deepEqual(taskEvents.map(x=>x.name),['task.created','task.completed','task.failed']);
- assert.deepEqual(taskEvents[1].inputSchema.required,['task_id']);
+ assert.deepEqual(taskEvents[1].inputSchema.required,['task_id','origin_token']);
  assert.deepEqual(taskEvents[0].inputSchema.required,['queue_id']);
 });
 
