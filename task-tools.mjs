@@ -57,7 +57,7 @@ export function callTask(state,params,{owner,workerId}){
  }
  try{
   let result;
-  if(tool.name==='create_task')result=createTask(state,{owner,...args});
+  if(tool.name==='create_task')result=createTask(state,{owner,queueId:args.queue_id,title:args.title,brief:args.brief,idempotencyKey:args.idempotency_key});
   else if(tool.name==='get_task')result=getTask(state,{owner,taskId:args.task_id});
   else if(tool.name==='claim_task')result=claimTask(state,{owner,taskId:args.task_id,workerId,leaseMs:args.lease_ms??120000});
   else if(tool.name==='submit_task_result')result=submitTaskResult(state,{owner,taskId:args.task_id,workerId,result:args.result});
