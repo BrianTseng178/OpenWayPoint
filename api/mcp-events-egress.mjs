@@ -23,8 +23,9 @@ function safeEqual(a,b){
  return x.length===y.length&&timingSafeEqual(x,y);
 }
 export default async function handler(req,res){
- if(req.method!=='POST')return json(res,405,{error:'method_not_allowed'});
  const relaySecret=process.env.EGRESS_RELAY_SECRET||process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+ if(req.method==='GET')return json(res,200,{ok:true,relaySecretConfigured:typeof relaySecret==='string'&&relaySecret.length>=32});
+ if(req.method!=='POST')return json(res,405,{error:'method_not_allowed'});
  if(typeof relaySecret!=='string'||relaySecret.length<32)return json(res,503,{error:'relay_not_configured'});
  try{
   const raw=await readRaw(req);
