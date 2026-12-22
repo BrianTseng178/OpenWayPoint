@@ -23,7 +23,7 @@ test('subscription verifies callback, persists identity, refreshes idempotently 
  assert.equal(first.id,second.id);
  assert.equal(state.subscriptions.length,1);
  assert.equal(state.subscriptions[0].expiresAt,2000+30*86400000);
- assert.deepEqual(unsubscribeEvent(state,{owner,principal,params:{name:'task.completed',arguments:{task_id:'task-a'},delivery:{url:callback}}}),{});
+ assert.deepEqual(unsubscribeEvent(state,{owner,principal,params:{name:'task.completed',arguments:args,delivery:{url:callback}}}),{});
  assert.equal(state.subscriptions[0].status,'revoked');
 });
 
@@ -46,7 +46,7 @@ test('tasks route to exact filters and replay completion when origin subscribes 
  assert.equal(takeDueDeliveries(state).filter(d=>d.subscriptionId===dot.id).length,1);
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot-worker',now:1400});
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot-worker',result:'Completed result',now:1500});
- const origin=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:task.taskId}),verifyCallback:verify,now:1600});
+ const origin=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken}),verifyCallback:verify,now:1600});
  const due=takeDueDeliveries(state).filter(d=>d.subscriptionId===origin.id);
  assert.equal(due.length,1);
  assert.equal(due[0].event.data.task_id,task.taskId);
@@ -113,8 +113,8 @@ test('new tasks are queued only for active matching Dot subscriptions',async()=>
 test('task completion is delivered only to the originating chat subscription',async()=>{
  const state=blank();
  const task=createTask(state,{owner,originPrincipal:'chat-a',queueId:'main',title:'Private route',brief:'brief',idempotencyKey:'private-route',now:1000});
- const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
- await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100}),/already bound/);
+ const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
+ await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100}),/already bound/);
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot',now:1200});
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'private result',now:1300});
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===chatA.id).length,1);
