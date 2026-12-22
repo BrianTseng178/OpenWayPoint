@@ -69,7 +69,7 @@ Never broadcast task results to every chat, infer an origin from latest activity
 - `task-tools.mjs` exposes create/get/claim/submit/fail/result tools. `core.mjs` now wires these tools plus `events/list`, `events/subscribe`, and `events/unsubscribe` into the authenticated MCP endpoint. The server advertises event capability and task tools only when the secure relay configuration is present.
 - `relay-client.mjs` signs Worker-to-Vercel relay requests and supports Vercel's automation protection-bypass header. `worker.mjs` adds a scheduled outbox processor; `settings.mjs` enables a one-minute Cron trigger and `install.mjs` persists the Worker origin for scheduled execution.
 - `events.test.mjs`, `relay/secure-webhook.test.mjs`, `api/mcp-events-egress.test.mjs`, and `mcp-event-registry.test.mjs` cover the protocol primitives, task state transitions, routing filters, replay, and relay boundary.
-- `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. Latest GitHub Actions run on Node.js 24: 45 tests passed, 0 failed.
+- `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. Latest GitHub Actions run on Node.js 24: 50 tests passed, 0 failed, including fail-closed QA deployment preflight coverage.
 - `core.mjs` wires task tools and the MCP Events lifecycle. The Worker advertises `events` and task tools only when the relay URL and shared secret are configured.
 - `worker.mjs` runs the persisted outbox on a one-minute Cron trigger. The Vercel relay is code-only and has not been deployed/configured; no live ChatGPT callback or Dot run has occurred.
 - No production deployment, existing D1 migration, credential rotation, or merge has been performed.
