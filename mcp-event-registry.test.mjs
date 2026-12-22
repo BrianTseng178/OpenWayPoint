@@ -97,3 +97,14 @@ test('successful delivery receipt prevents duplicate replay after refresh',async
  await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1300});
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===sub.id&&d.event.data.task_id===task.taskId).length,0);
 });
+
+
+test('new tasks are queued only for active matching Dot subscriptions',async()=>{
+ const state=blank();
+ const dot=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'primary'},'https://hooks.openai.com/dot-primary'),verifyCallback:verify,now:1000});
+ createTask(state,{owner,queueId:'secondary',title:'Other queue',brief:'brief',idempotencyKey:'secondary',now:1100});
+ createTask(state,{owner,queueId:'primary',title:'Target queue',brief:'brief',idempotencyKey:'primary',now:1200});
+ const due=takeDueDeliveries(state,{now:1200}).filter(d=>d.subscriptionId===dot.id);
+ assert.equal(due.length,1);
+ assert.equal(due[0].event.data.queue_id,'primary');
+});
