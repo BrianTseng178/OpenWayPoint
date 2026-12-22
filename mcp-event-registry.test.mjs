@@ -18,8 +18,10 @@ test('event catalog publishes task lifecycle filters and payload schemas',()=>{
 
 test('subscription verifies callback, persists identity, refreshes idempotently and unsubscribes',async()=>{
  const state=blank();
- const first=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:'task-a'}),verifyCallback:verify,now:1000});
- const second=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:'task-a'}),verifyCallback:async()=>{throw Error('cache should be reused')},now:2000});
+ const originTask=createTask(state,{owner,queueId:'main',title:'Subscribe test',brief:'brief',idempotencyKey:'subscribe',now:900});
+ const args={task_id:originTask.taskId,origin_token:originTask.originToken};
+ const first=await subscribeEvent(state,{owner,principal,params:params('task.completed',args),verifyCallback:verify,now:1000});
+ const second=await subscribeEvent(state,{owner,principal,params:params('task.completed',args),verifyCallback:async()=>{throw Error('cache should be reused')},now:2000});
  assert.equal(first.id,second.id);
  assert.equal(state.subscriptions.length,1);
  assert.equal(state.subscriptions[0].expiresAt,2000+30*86400000);
@@ -112,7 +114,7 @@ test('new tasks are queued only for active matching Dot subscriptions',async()=>
 
 test('task completion is delivered only to the originating chat subscription',async()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:'chat-a',queueId:'main',title:'Private route',brief:'brief',idempotencyKey:'private-route',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Private route',brief:'brief',idempotencyKey:'private-route',now:1000});
  const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
  await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100}),/already bound/);
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot',now:1200});
