@@ -17,6 +17,7 @@ const fail=(code,message)=>{throw Object.assign(new Error(message),{code})};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const boundedString=(v,max)=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v,'utf8')<=max;
 
+function safeTask(task,includeOrigin=false){const copy=structuredClone(task);if(!includeOrigin){delete copy.originToken;delete copy.originTokenHash;}return copy;}
 function ensureState(state){
  if(!object(state))fail('invalid_state','State must be an object');
  state.tasks??=[];
@@ -122,19 +123,20 @@ export function createTask(state,{owner,queueId,title,brief,idempotencyKey,now=D
  ensureState(state);
  if(!boundedString(owner,256)||!boundedString(queueId,128)||!boundedString(title,160)||!boundedString(brief,MAX_TASK_TEXT)||!boundedString(idempotencyKey,128))fail('invalid_params','Invalid task fields');
  const prior=state.tasks.find(t=>t.owner===owner&&t.idempotencyKey===idempotencyKey);
- if(prior)return structuredClone(prior);
+ if(prior)return safeTask(prior,true);
  if(state.tasks.filter(t=>t.owner===owner&&t.status!=='completed'&&t.status!=='failed').length>=MAX_TASKS)fail('capacity','Too many active tasks');
- const originToken=randomBytes(32).toString('base64url');\n const task={taskId:taskId(),owner,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,originToken,originTokenHash:createHash('sha256').update(originToken).digest('hex'),status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
+ const originToken=randomBytes(32).toString('base64url');
+ const task={taskId:taskId(),owner,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,originToken,originTokenHash:createHash('sha256').update(originToken).digest('hex'),status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
  state.tasks.push(task);
  appendEvent(state,{owner,name:'task.created',data:{task_id:task.taskId,queue_id:queueId,summary:title.trim()},occurredAt:now});
- return structuredClone(task);
+ return safeTask(task,true);
 }
 
 export function getTask(state,{owner,taskId:id}){
  ensureState(state);
  const task=state.tasks.find(t=>t.owner===owner&&t.taskId===id);
  if(!task)fail('not_found','Task not found');
- return structuredClone(task);
+ return safeTask(task);
 }
 
 export function claimTask(state,{owner,taskId:id,workerId,leaseMs=120000,now=Date.now()}){
