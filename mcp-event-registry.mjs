@@ -44,14 +44,14 @@ function matches(event,args){
 }
 function eventId(){return 'evt_'+randomBytes(18).toString('base64url')}
 function taskId(){return 'task_'+randomBytes(18).toString('base64url')}
-function subscriptionFor(state,{owner,name,args}){
- return state.subscriptions.filter(s=>s.owner===owner&&s.name===name&&s.status==='active'&&s.expiresAt>Date.now()&&matches({data:args},s.arguments));
+function subscriptionFor(state,{owner,name,args,targetSubscriptionId,now=Date.now()}){
+ return state.subscriptions.filter(s=>s.owner===owner&&(!targetSubscriptionId||s.id===targetSubscriptionId)&&s.name===name&&s.status==='active'&&s.expiresAt>now&&matches({data:args},s.arguments));
 }
-function appendEvent(state,{owner,name,data,occurredAt=Date.now()}){
+function appendEvent(state,{owner,targetSubscriptionId,name,data,occurredAt=Date.now()}){
  const event={eventId:eventId(),name,timestamp:nowIso(occurredAt),data:structuredClone(data),cursor:null};
- state.eventLog.push({owner,event});
+ state.eventLog.push({owner,targetSubscriptionId:targetSubscriptionId??null,event});
  if(state.eventLog.length>MAX_EVENTS)state.eventLog.splice(0,state.eventLog.length-MAX_EVENTS);
- for(const sub of subscriptionFor(state,{owner,principal,name,args:data,now:occurredAt})){
+ for(const sub of subscriptionFor(state,{owner,name,args:data,targetSubscriptionId,now:occurredAt})){
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:sub.id,callbackUrl:sub.callbackUrl,secret:sub.secret,event,attempts:0,nextAttemptAt:occurredAt,status:'pending'});
  }
@@ -90,11 +90,11 @@ export async function subscribeEvent(state,{owner,principal,params,verifyCallbac
  const expiresAt=now+SUBSCRIPTION_TTL;
  const existing=state.subscriptions.find(s=>s.id===id);
  const subscription={id,owner,principal,name,arguments:args,callbackUrl:delivery.url,secret:delivery.secret,status:'active',createdAt:existing?.createdAt??now,expiresAt,updatedAt:now};
- if(existing)Object.assign(existing,subscription);else state.subscriptions.push(subscription);
+ if(existing)Object.assign(existing,subscription);else state.subscriptions.push(subscription);\n if(boundTask)boundTask.originSubscriptionId=id;
  // Replay matching retained events so a task that completed before the chat subscribed is not lost.
  for(const record of state.eventLog){
-  if(record.owner!==owner||(record.principal&&record.principal!==principal)||record.event.name!==name||!matches(record.event,args))continue;
-  if(state.deliveryReceipts.some(r=>r.subscriptionId===id&&r.eventId===record.event.eventId))continue;
+  if(record.owner!==owner||(record.targetSubscriptionId&&record.targetSubscriptionId!==id)||record.event.name!==name||!matches(record.event,args))continue;
+  if(boundTask&&!record.targetSubscriptionId)record.targetSubscriptionId=id;\n  if(state.deliveryReceipts.some(r=>r.subscriptionId===id&&r.eventId===record.event.eventId))continue;
   if(state.outbox.some(o=>o.subscriptionId===id&&o.event.eventId===record.event.eventId))continue;
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:id,callbackUrl:delivery.url,secret:delivery.secret,event:record.event,attempts:0,nextAttemptAt:now,status:'pending'});
