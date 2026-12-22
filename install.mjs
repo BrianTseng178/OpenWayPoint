@@ -35,6 +35,11 @@ assert.ok(actual.name===config.name&&actual.d1_databases.length===1&&row.binding
 run(['d1','execute','DB','--remote','--file','init.sql','--config','wrangler.json']);
 const output=run(['deploy','--config','wrangler.json','--secrets-file','.local/secrets.json'],true);
 const base=workerUrl(output,config.name);
+// Scheduled Workers have no request URL; persist the exact deployment origin for encrypted-vault AAD.
+actual.vars.BASE_URL=base;
+writeFileSync('wrangler.json',JSON.stringify(actual,null,2));
+const scheduledOutput=run(['deploy','--config','wrangler.json','--secrets-file','.local/secrets.json'],true);
+assert.equal(workerUrl(scheduledOutput,config.name),base,'Worker origin changed between bootstrap and scheduled deployment');
 const endpoint=await waitForDeployment(base);
 writeFileSync('.local/endpoint.json',JSON.stringify({base,endpoint},null,2),{flag:'wx'});
 console.log('Board:',base,'\nMCP:',endpoint,'\nOwner key file: .local/owner.txt (do not share)');
