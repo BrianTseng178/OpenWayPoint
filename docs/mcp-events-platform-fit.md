@@ -94,3 +94,22 @@ Only steps 2–5 establish the intended user outcome. If Dot execution is unavai
 - A 2xx callback response acknowledges receipt only; ChatGPT processes the event asynchronously.
 
 Source: https://developers.openai.com/plugins/build/mcp-events
+
+
+## Isolated QA relay deployment
+
+A Vercel preview deployment has been created for the egress function. It is protected by Vercel Deployment Protection; it is not a production alias.
+
+- Preview endpoint: `https://owp-gate0-bf54ec2e6b-47mw1f1em-brian-b7ae.vercel.app/api/mcp-events-egress`
+- Deployment state: READY.
+- A Vercel Protection Bypass for Automation secret named `OpenWayPoint QA MCP event relay` has been created with `isEnvVar=true`.
+- The relay API uses `EGRESS_RELAY_SECRET` when configured; for this isolated QA deployment it can fall back to Vercel's `VERCEL_AUTOMATION_BYPASS_SECRET` environment variable.
+- The Worker client uses the same fallback and sends the bypass secret in `x-vercel-protection-bypass` plus an HMAC signature. This single-secret arrangement is only for isolated QA; production should use separate HMAC and bypass secrets.
+
+One-time Worker configuration:
+1. Open the Vercel project settings, go to Deployment Protection → Protection Bypass for Automation, and copy the secret with note `OpenWayPoint QA MCP event relay`.
+2. In the local OpenWayPoint installation folder, run `node configure-event-relay.mjs`.
+3. Accept the default isolated QA relay URL and paste the Vercel secret into Wrangler's interactive secret prompt.
+4. The script stores the relay URL in the local Wrangler config, stores the secret only in Cloudflare Worker secrets, deploys the Worker, and waits for readiness.
+
+The script does not print or write the secret to the repository or local config. This step changes only the selected Worker instance; it does not change production data or OAuth grants.
