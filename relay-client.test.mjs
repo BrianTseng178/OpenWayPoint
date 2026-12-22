@@ -39,3 +39,16 @@ test('event bridge sends stored callback and subscription identity without chang
  assert.equal(body.subscriptionId,'sub_1');
  assert.equal(body.verification,false);
 });
+
+
+test('Vercel bypass secret can serve as the single QA relay credential',async()=>{
+ const fallback={EGRESS_RELAY_URL:env.EGRESS_RELAY_URL,VERCEL_AUTOMATION_BYPASS_SECRET:env.VERCEL_AUTOMATION_BYPASS_SECRET};
+ assert.equal(validRelayConfig(fallback),true);
+ let request;
+ const bridge=createEventBridge(fallback,{now:()=>1234000,fetchImpl:async(url,options)=>{
+  request=options;return new Response(JSON.stringify({accepted:true}),{status:200});
+ }});
+ await bridge.sendCallback({callbackUrl:'https://hooks.openai.com/callback',secret:'whsec_'+Buffer.alloc(32,3).toString('base64'),event:{eventId:'evt_2'},subscriptionId:'sub_2'});
+ assert.equal(request.headers['x-vercel-protection-bypass'],env.VERCEL_AUTOMATION_BYPASS_SECRET);
+ assert.match(request.headers['x-owp-signature'],/^v1=/);
+});
