@@ -86,9 +86,9 @@ test('outbox retries transient errors and drops 410/413',()=>{
  const task=createTask(state,{owner,queueId:'main',title:'Outbox',brief:'brief',idempotencyKey:'outbox',now:1000});
  subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
  const delivery=takeDueDeliveries(state,{now:1100})[0];
- assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:false,status:503,now:1200}).retry,true);
+ assert.equal(settleDelivery(state,{deliveryId:delivery.id,leaseToken:delivery.leaseToken,accepted:false,status:503,now:1200}).retry,true);
  assert.equal(takeDueDeliveries(state,{now:1200}).length,0);
- assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:false,status:410,now:1300}).terminal,true);
+ const retry=takeDueDeliveries(state,{now:3200})[0];\n assert.equal(settleDelivery(state,{deliveryId:retry.id,leaseToken:retry.leaseToken,accepted:false,status:410,now:3300}).terminal,true);
  assert.equal(takeDueDeliveries(state,{now:999999}).length,0);
 });
 
@@ -99,7 +99,7 @@ test('successful delivery receipt prevents duplicate replay after refresh',async
  const args={queue_id:'main'};
  const sub=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
  const delivery=takeDueDeliveries(state,{now:1100}).find(d=>d.subscriptionId===sub.id);
- assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:true,status:200,now:1200}).delivered,true);
+ assert.equal(settleDelivery(state,{deliveryId:delivery.id,leaseToken:delivery.leaseToken,accepted:true,status:200,now:1200}).delivered,true);
  await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1300});
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===sub.id&&d.event.data.task_id===task.taskId).length,0);
 });
@@ -126,4 +126,18 @@ test('task completion is delivered only to the originating chat subscription',as
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'private result',now:1300});
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===chatA.id).length,1);
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.event.data.task_id===task.taskId&&d.subscriptionId!==chatA.id).length,0);
+});
+
+
+test('outbox lease prevents concurrent claims and permits recovery after expiry',()=>{
+ const state=blank();
+ createTask(state,{owner,queueId:'main',title:'Lease outbox',brief:'brief',idempotencyKey:'outbox-lease',now:1000});
+ subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot-lease'),verifyCallback:verify,now:1100});
+ const first=takeDueDeliveries(state,{now:1100})[0];
+ assert.ok(first.leaseToken);
+ assert.equal(takeDueDeliveries(state,{now:1101}).length,0);
+ assert.equal(settleDelivery(state,{deliveryId:first.id,leaseToken:'wrong',accepted:true,status:200,now:1200}).stale,true);
+ const recovered=takeDueDeliveries(state,{now:31100})[0];
+ assert.notEqual(recovered.leaseToken,first.leaseToken);
+ assert.equal(settleDelivery(state,{deliveryId:recovered.id,leaseToken:recovered.leaseToken,accepted:true,status:200,now:31200}).delivered,true);
 });
