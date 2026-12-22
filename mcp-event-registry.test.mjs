@@ -36,9 +36,9 @@ test('subscription rejects invalid event filters and unverified callbacks',async
 
 test('tasks route to exact filters and replay completion when origin subscribes late',async()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Build feature',brief:'Implement a test task',idempotencyKey:'once',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Build feature',brief:'Implement a test task',idempotencyKey:'once',now:1000});
  assert.equal(task.status,'queued');
- assert.equal(createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Build feature',brief:'Implement a test task',idempotencyKey:'once',now:1100}).taskId,task.taskId);
+ assert.equal(createTask(state,{owner,queueId:'main',title:'Build feature',brief:'Implement a test task',idempotencyKey:'once',now:1100}).taskId,task.taskId);
  const dotSub=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main','x':'ignored'}),verifyCallback:verify,now:1200}).catch(e=>e);
  // Unknown filters are rejected before subscription storage.
  assert.ok(dotSub instanceof Error);
@@ -55,7 +55,7 @@ test('tasks route to exact filters and replay completion when origin subscribes 
 
 test('task lease prevents competing workers and allows safe expiry reclaim',()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Lease test',brief:'brief',idempotencyKey:'lease',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Lease test',brief:'brief',idempotencyKey:'lease',now:1000});
  claimTask(state,{owner,taskId:task.taskId,workerId:'worker-a',leaseMs:10000,now:1000});
  assert.throws(()=>claimTask(state,{owner,taskId:task.taskId,workerId:'worker-b',leaseMs:10000,now:2000}),/already claimed/);
  claimTask(state,{owner,taskId:task.taskId,workerId:'worker-b',leaseMs:10000,now:12000});
@@ -64,12 +64,12 @@ test('task lease prevents competing workers and allows safe expiry reclaim',()=>
 
 test('completion is idempotent for same worker and failure is terminal',()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Result',brief:'brief',idempotencyKey:'result',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Result',brief:'brief',idempotencyKey:'result',now:1000});
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot',now:1100});
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'done',now:1200});
  assert.equal(submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'done',now:1300}).status,'completed');
  assert.throws(()=>submitTaskResult(state,{owner,taskId:task.taskId,workerId:'other',result:'done',now:1300}),/different result/);
- const failed=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Fail',brief:'brief',idempotencyKey:'fail',now:1400});
+ const failed=createTask(state,{owner,queueId:'main',title:'Fail',brief:'brief',idempotencyKey:'fail',now:1400});
  claimTask(state,{owner,taskId:failed.taskId,workerId:'dot',now:1500});
  failTask(state,{owner,taskId:failed.taskId,workerId:'dot',error:'failed',now:1600});
  assert.equal(getTask(state,{owner,taskId:failed.taskId}).status,'failed');
@@ -77,7 +77,7 @@ test('completion is idempotent for same worker and failure is terminal',()=>{
 
 test('outbox retries transient errors and drops 410/413',()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Outbox',brief:'brief',idempotencyKey:'outbox',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Outbox',brief:'brief',idempotencyKey:'outbox',now:1000});
  subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
  const delivery=takeDueDeliveries(state,{now:1100})[0];
  assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:false,status:503,now:1200}).retry,true);
@@ -89,7 +89,7 @@ test('outbox retries transient errors and drops 410/413',()=>{
 
 test('successful delivery receipt prevents duplicate replay after refresh',async()=>{
  const state=blank();
- const task=createTask(state,{owner,originPrincipal:principal,queueId:'main',title:'Replay guard',brief:'brief',idempotencyKey:'replay',now:1000});
+ const task=createTask(state,{owner,queueId:'main',title:'Replay guard',brief:'brief',idempotencyKey:'replay',now:1000});
  const args={queue_id:'main'};
  const sub=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
  const delivery=takeDueDeliveries(state,{now:1100}).find(d=>d.subscriptionId===sub.id);
@@ -102,8 +102,8 @@ test('successful delivery receipt prevents duplicate replay after refresh',async
 test('new tasks are queued only for active matching Dot subscriptions',async()=>{
  const state=blank();
  const dot=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'primary'},'https://hooks.openai.com/dot-primary'),verifyCallback:verify,now:1000});
- createTask(state,{owner,originPrincipal:principal,queueId:'secondary',title:'Other queue',brief:'brief',idempotencyKey:'secondary',now:1100});
- createTask(state,{owner,originPrincipal:principal,queueId:'primary',title:'Target queue',brief:'brief',idempotencyKey:'primary',now:1200});
+ createTask(state,{owner,queueId:'secondary',title:'Other queue',brief:'brief',idempotencyKey:'secondary',now:1100});
+ createTask(state,{owner,queueId:'primary',title:'Target queue',brief:'brief',idempotencyKey:'primary',now:1200});
  const due=takeDueDeliveries(state,{now:1200}).filter(d=>d.subscriptionId===dot.id);
  assert.equal(due.length,1);
  assert.equal(due[0].event.data.queue_id,'primary');
@@ -114,9 +114,9 @@ test('task completion is delivered only to the originating chat subscription',as
  const state=blank();
  const task=createTask(state,{owner,originPrincipal:'chat-a',queueId:'main',title:'Private route',brief:'brief',idempotencyKey:'private-route',now:1000});
  const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
- const chatB=await subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100});
+ await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100}),/already bound/);
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot',now:1200});
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'private result',now:1300});
  assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===chatA.id).length,1);
- assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===chatB.id).length,0);
+ assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.event.data.task_id===task.taskId&&d.subscriptionId!==chatA.id).length,0);
 });
