@@ -44,7 +44,7 @@ test('delivery pins validated public DNS records and verifies callback challenge
    return req;
   }
  });
- assert.deepEqual(result,{accepted:true,status:200});
+ assert.deepEqual(result,{accepted:true,status:200,challenge:'challenge-value'});
  assert.equal(seen.options.servername,'hooks.openai.com');
  assert.equal(seen.options.agent,false);
  await new Promise((resolve,reject)=>seen.options.lookup('hooks.openai.com',{},(err,address,family)=>{
