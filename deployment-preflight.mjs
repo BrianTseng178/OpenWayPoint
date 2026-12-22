@@ -15,7 +15,8 @@ export function inspectDeploymentTarget(config,endpoint){
  else{
   try{
    const u=new URL(endpoint.base);
-   if(u.protocol!=='https:'||u.hostname!==name+'.workers.dev'||u.pathname!=='/'||u.search||u.hash)reasons.push('Installed endpoint does not exactly match this Worker’s workers.dev origin.');
+   const labels=u.hostname.split('.');
+   if(u.protocol!=='https:'||labels.length!==4||labels[0]!==name||!/^([a-z0-9-]+)$/.test(labels[1])||labels[2]!=='workers'||labels[3]!=='dev'||u.pathname!=='/'||u.search||u.hash)reasons.push('Installed endpoint does not exactly match this Worker’s account-scoped workers.dev origin.');
   }catch{reasons.push('Installed endpoint base URL is invalid.');}
  }
  const dbs=config?.d1_databases;
