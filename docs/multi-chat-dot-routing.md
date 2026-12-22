@@ -83,3 +83,16 @@ Use synthetic data and three independent clients: Chat A, Chat B, and one Dot.
 - A visible final response appears in each original chat without copy/paste or manual forwarding.
 
 No production deployment, existing database migration, credential rotation, live subscription, or real business-data dispatch is authorized by this branch.
+
+### Origin-chat isolation
+
+A task's result subscription must prove that it originated from the chat that created the task. OAuth principals alone may be shared by multiple conversations, so they are not sufficient as the routing key.
+
+- `create_task` returns a one-time 256-bit `originToken` alongside the task ID.
+- OpenWayPoint stores the token hash in the encrypted task record.
+- The `task.completed` and `task.failed` event filters require both `task_id` and `origin_token`.
+- The first valid subscription binds the task to that exact subscription ID (which includes the callback URL). Other callback destinations cannot subscribe to the same task, even if they share the same OAuth principal.
+- Dot's `get_task`, `claim_task`, and result submission responses never expose the origin token or its hash.
+- The token is not included in event payloads. It is retained only in the originating chat's subscription arguments for refresh/unsubscribe.
+
+This is a capability-based binding, not a reliance on the OAuth grant being unique per chat.
