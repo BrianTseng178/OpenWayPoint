@@ -85,3 +85,15 @@ test('outbox retries transient errors and drops 410/413',()=>{
  assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:false,status:410,now:1300}).terminal,true);
  assert.equal(takeDueDeliveries(state,{now:999999}).length,0);
 });
+
+
+test('successful delivery receipt prevents duplicate replay after refresh',async()=>{
+ const state=blank();
+ const task=createTask(state,{owner,queueId:'main',title:'Replay guard',brief:'brief',idempotencyKey:'replay',now:1000});
+ const args={queue_id:'main'};
+ const sub=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
+ const delivery=takeDueDeliveries(state,{now:1100}).find(d=>d.subscriptionId===sub.id);
+ assert.equal(settleDelivery(state,{deliveryId:delivery.id,accepted:true,status:200,now:1200}).delivered,true);
+ await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',args,'https://hooks.openai.com/dot'),verifyCallback:verify,now:1300});
+ assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===sub.id&&d.event.data.task_id===task.taskId).length,0);
+});
