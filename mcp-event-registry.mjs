@@ -50,7 +50,7 @@ function appendEvent(state,{owner,name,data,occurredAt=Date.now()}){
  const event={eventId:eventId(),name,timestamp:nowIso(occurredAt),data:structuredClone(data),cursor:null};
  state.eventLog.push({owner,event});
  if(state.eventLog.length>MAX_EVENTS)state.eventLog.splice(0,state.eventLog.length-MAX_EVENTS);
- for(const sub of subscriptionFor(state,{owner,name,args:data})){
+ for(const sub of subscriptionFor(state,{owner,name,args:data,now:occurredAt})){
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:sub.id,callbackUrl:sub.callbackUrl,secret:sub.secret,event,attempts:0,nextAttemptAt:occurredAt,status:'pending'});
  }
@@ -167,7 +167,7 @@ export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
 
 export function takeDueDeliveries(state,{now=Date.now(),limit=20}={}){
  ensureState(state);
- return state.outbox.filter(o=>o.status==='pending'&&o.nextAttemptAt<=now).slice(0,limit).map(structuredClone);
+ return state.outbox.filter(o=>o.status==='pending'&&o.nextAttemptAt<=now).slice(0,limit).map(item=>structuredClone(item));
 }
 
 export function settleDelivery(state,{deliveryId,accepted,status,now=Date.now()}){
