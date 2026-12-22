@@ -1,63 +1,72 @@
-# Multi-chat Dot task routing (feature branch)
+# Multi-chat Dot task routing
 
-Status: architecture validation; not production-ready.
+Status: protocol primitives implemented on the feature branch; MCP endpoint integration, durable task queue, safe webhook transport, and end-to-end behavior are not implemented or production-ready.
 
-## User outcome
+## Required outcome
 
-Any eligible ChatGPT conversation can delegate a task to the user's ChatGPT Dot. The Dot performs the work asynchronously. The completed result is delivered to the exact conversation that created the task. Multiple conversations may delegate concurrently without cross-delivery.
+Any eligible ChatGPT conversation can independently delegate work to the user's ChatGPT Dot. Dot executes asynchronously. Its result returns to the exact conversation that created that task. Multiple conversations may delegate concurrently without cross-delivery.
+
+## Correct MCP Events model
+
+Do not use `app.message.created` as a presumed OpenWayPoint event. MCP Events defines the subscription protocol; the server defines its own application event names.
+
+OpenWayPoint's intended event catalog is:
+- `task.created`: a Dot worker's queue notification.
+- `task.completed`: a result notification filtered to one originating task.
+- `task.failed`: a terminal failure notification filtered to one originating task.
+
+ChatGPT's MCP Events integration uses the authenticated MCP endpoint and the methods `events/list`, `events/subscribe`, and `events/unsubscribe`. The server advertises `events: {}` in `initialize` capabilities. ChatGPT supplies its own callback URL and `whsec_` signing secret during subscription. The server must verify the callback challenge before enabling delivery. Events are delivered to the ChatGPT conversation that owns the subscription.
+
+Official reference: https://developers.openai.com/plugins/build/mcp-events
 
 ## Routing model
 
-A task has an immutable `task_id`, an origin conversation subscription, a Dot worker subscription, and an owner identity.
+A task has an immutable `task_id`, owner identity, queue, origin subscription identity, state, idempotency key, and result reference.
 
-1. The originating chat calls `create_task` with the task brief and asks ChatGPT to subscribe to `task.completed` filtered by that `task_id`.
-2. The Dot has a persistent subscription to `task.created`. The event contains only a task ID and safe summary. The Dot calls `get_task` to retrieve the authoritative brief; this read tool is also a fallback for Dot runtimes that wake without exposing webhook payload data.
-3. The Dot performs the task and calls `submit_result` with the same `task_id`, result, and evidence.
-4. The server persists the result and emits `task.completed` only to the originating chat's matching subscription.
-5. The originating chat receives the event and continues in that chat according to the user's subscription instruction.
+1. Chat A calls `create_task`. Chat A subscribes to `task.completed` with `task_id` as the filter.
+2. Chat B independently creates another task and subscribes to its own `task_id`.
+3. Dot maintains a persistent subscription to `task.created` for the owner's queue. The event payload contains only task ID and a short summary. Dot retrieves the authoritative task through `get_task`.
+4. Dot claims each task and later calls `submit_result` with the matching task ID.
+5. OpenWayPoint emits `task.completed` only to the matching origin subscription.
+6. Chat A receives only A's result; Chat B receives only B's result.
 
-The server must never broadcast a result to all chats or infer the origin from the latest activity. Every delivery is keyed by the exact task ID and a verified subscription identity.
+Never broadcast task results to every chat, infer an origin from latest activity, or route by a mutable "current chat" value.
 
-## Required MCP surface
+## Required MCP tools
 
-Tools:
 - `create_task`: create an owner-scoped task with an idempotency key.
-- `get_task`: return the authorized task brief and current state.
-- `claim_task`: atomically claim a queued task, with lease expiry to prevent duplicate execution.
-- `submit_result`: append a completion result once; repeated submissions with the same result are idempotent.
+- `get_task`: return the authorized task brief and state.
+- `claim_task`: atomically claim a queued task with a lease to prevent duplicate execution.
+- `submit_result`: append a completion result once; exact retries are idempotent.
 - `get_task_result`: retrieve the full result if the event payload is abbreviated.
-
-Events:
-- `task.created`: Dot-facing event, filterable by queue/worker identity.
-- `task.completed`: origin-chat-facing event, filterable by task ID.
-- Optional `task.failed`: origin-chat-facing terminal failure event.
 
 ## State and delivery requirements
 
-- Persist subscriptions, callback URL, webhook secret, owner, event name, canonicalized filter arguments, expiry, verification state, and delivery attempts.
+- Persist subscriptions, callback URL, signing secret, owner, event name, canonicalized filter arguments, expiration, verification state, and delivery attempts.
 - Persist task origin, owner, state, timestamps, idempotency key, Dot claim lease, result reference, and immutable event IDs.
-- Use compare-and-swap / transactional writes for task claiming and terminal state transitions.
-- Verify callback challenges before activating subscriptions.
-- Sign outbound callbacks with Standard Webhooks; preserve event IDs across retries and use a fresh timestamp/signature per attempt.
+- Use compare-and-swap or transactional writes for task claiming and terminal state transitions.
+- Sign callbacks using Standard Webhooks. Preserve event IDs across retries; create a fresh timestamp and signature per attempt.
+- Keep event payloads under 256 KiB. Use small payloads and read tools for full task/result content.
 - Retry transient failures with bounded exponential backoff. Do not retry HTTP 410 or 413.
-- Make subscription and task creation idempotent. Reject cross-owner task reads/writes and mismatched task/subscription filters.
-- Keep event payloads small; provide read tools for full task and result content.
-- Retain an auditable task state history, but do not log webhook secrets, private conversation URLs, or full sensitive prompts.
+- Make subscription, task creation, claim, and result submission idempotent.
+- Recheck authorization at delivery time. Revoke or stop delivery when the underlying grant is revoked.
+- Never log signing secrets, callback URLs, private conversation URLs, or full sensitive prompts.
 
-## Important platform caveat
+## Security and infrastructure gates
 
-OpenAI's MCP Events documentation says an event is delivered to the subscribed chat, which supports independent per-chat return routing. It also says Dots are eligible clients. However, recent public issue reports describe Dot-triggered runs that may not expose the webhook payload or may fail to produce a visible response even when callback delivery receives HTTP 200. Therefore:
-- Dot must be instructed to call `get_task` by task ID rather than depend solely on event payload.
-- A successful webhook HTTP 200 is not sufficient acceptance evidence.
-- End-to-end acceptance requires observing the Dot claim and result submission, then observing a visible response in the exact originating chat.
-- If the Dot event trigger itself does not run reliably in the target account, this design cannot guarantee automatic execution until the platform behavior is fixed or an alternative worker is authorized.
+1. Callback validation must require HTTPS, reject credentials/fragments, block private/local/reserved destinations, validate DNS at connection time, pin the validated destination for the connection, preserve TLS hostname verification, and refuse redirects. A normal Worker `fetch()` after a separate DNS lookup does not pin the address and is not sufficient by itself.
+2. The current Worker has only a D1 binding and an encrypted single-row vault. Durable retries need a real durable execution mechanism (for example, Cloudflare Queues or a Durable Object alarm) and explicit deployment bindings. Do not claim reliability from an in-request retry loop.
+3. Additive schema/deployment changes must preserve the existing encrypted vault, owner key, data key, instance hostname, and OAuth grants. Never rerun `init.sql` as a migration.
+4. Verify ChatGPT subscription lifecycle separately in two ordinary chats and one Dot. HTTP 2xx only proves webhook receipt; it does not prove Dot execution or visible ChatGPT response.
 
-## Open technical gates before implementation
+## Implementation status on this branch
 
-1. Confirm ChatGPT accepts the event catalog and `events/subscribe` lifecycle for both a Dot and two separate ordinary chats.
-2. Confirm the exact callback hostname/address validation approach supported by Cloudflare Workers. Do not ship arbitrary callback fetching without SSRF protections, redirect blocking, and HTTPS enforcement.
-3. Confirm durable scheduling/retry capability on the current Cloudflare deployment. A Worker request alone is not a durable background queue.
-4. Confirm the current deployed OpenWayPoint instance can be upgraded safely without resetting its encrypted D1 vault or rotating its owner/data keys.
+- `events.mjs` adds the intended event catalog, canonical JSON, deterministic subscription identity, secret validation, verification envelope, and Standard Webhooks signing primitives.
+- `events.test.mjs` adds unit tests for those primitives.
+- `.github/workflows/node-tests.yml` runs `node --test` on feature branches and pull requests.
+- These primitives are not yet wired into `core.mjs`; no event subscription is accepted by the live MCP endpoint.
+- No callback is sent, no task is dispatched, and no production deployment or database migration has been performed.
+- `validateCallbackUrl` is only a syntactic URL check. It is not a complete SSRF defense and must not be treated as permission to fetch an arbitrary callback.
 
 ## Acceptance test
 
@@ -68,6 +77,6 @@ Use synthetic data and three independent clients: Chat A, Chat B, and one Dot.
 - A receives only result A in Chat A; B receives only result B in Chat B.
 - Replaying a webhook or repeating a result submission does not duplicate work or messages.
 - Expired/revoked subscriptions stop delivery; transient failures retry safely.
-- A final visible response appears in each original chat without copy/paste or manual forwarding.
+- A visible final response appears in each original chat without copy/paste or manual forwarding.
 
-No production deployment, existing database migration, credential rotation, or live subscription is authorized by this document.
+No production deployment, existing database migration, credential rotation, live subscription, or real business-data dispatch is authorized by this branch.
