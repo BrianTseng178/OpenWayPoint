@@ -112,7 +112,7 @@ export function unsubscribeEvent(state,{owner,principal,params}){
 export function createTask(state,{owner,originPrincipal,queueId,title,brief,idempotencyKey,now=Date.now()}){
  ensureState(state);
  if(!boundedString(owner,256)||!boundedString(originPrincipal,256)||!boundedString(queueId,128)||!boundedString(title,160)||!boundedString(brief,MAX_TASK_TEXT)||!boundedString(idempotencyKey,128))fail('invalid_params','Invalid task fields');
- const prior=state.tasks.find(t=>t.owner===owner&&t.idempotencyKey===idempotencyKey);
+ const prior=state.tasks.find(t=>t.owner===owner&&t.originPrincipal===originPrincipal&&t.idempotencyKey===idempotencyKey);
  if(prior)return structuredClone(prior);
  if(state.tasks.filter(t=>t.owner===owner&&t.status!=='completed'&&t.status!=='failed').length>=MAX_TASKS)fail('capacity','Too many active tasks');
  const task={taskId:taskId(),owner,originPrincipal,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
