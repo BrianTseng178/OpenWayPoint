@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {workerUrl,waitForDeployment} from './deployment-check.mjs';
 
 const cli=process.env.OPENWAYPOINT_WRANGLER||'wrangler';
-const defaultRelay='https://owp-gate0-bf54ec2e6b-47mw1f1em-brian-b7ae.vercel.app/api/mcp-events-egress';
+const defaultRelay='https://owp-gate0-bf54ec2e6b-cll3w39kg-brian-b7ae.vercel.app/api/mcp-events-egress';
 const env={...process.env,WRANGLER_SEND_METRICS:'false'};
 function run(args,capture=false){
  const r=spawnSync(cli,args,{env,encoding:'utf8',stdio:capture?['ignore','pipe','inherit']:'inherit'});
