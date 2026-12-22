@@ -23,8 +23,8 @@ function ensureState(state){
  state.subscriptions??=[];
  state.eventLog??=[];
  state.outbox??=[];
- state.verifiedCallbacks??=[];
- for(const key of ['tasks','subscriptions','eventLog','outbox','verifiedCallbacks'])if(!Array.isArray(state[key]))fail('invalid_state','Invalid persisted state: '+key);
+ state.verifiedCallbacks??=[];\n state.deliveryReceipts??=[];
+ for(const key of ['tasks','subscriptions','eventLog','outbox','verifiedCallbacks','deliveryReceipts'])if(!Array.isArray(state[key]))fail('invalid_state','Invalid persisted state: '+key);
  return state;
 }
 function definition(name){return taskEvents.find(e=>e.name===name)}
@@ -87,7 +87,7 @@ export async function subscribeEvent(state,{owner,principal,params,verifyCallbac
  // Replay matching retained events so a task that completed before the chat subscribed is not lost.
  for(const record of state.eventLog){
   if(record.owner!==owner||record.event.name!==name||!matches(record.event,args))continue;
-  if(state.outbox.some(o=>o.subscriptionId===id&&o.event.eventId===record.event.eventId))continue;
+  if(state.deliveryReceipts.some(r=>r.subscriptionId===id&&r.eventId===record.event.eventId))continue;\n  if(state.outbox.some(o=>o.subscriptionId===id&&o.event.eventId===record.event.eventId))continue;
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:id,callbackUrl:delivery.url,secret:delivery.secret,event:record.event,attempts:0,nextAttemptAt:now,status:'pending'});
  }
@@ -174,7 +174,7 @@ export function settleDelivery(state,{deliveryId,accepted,status,now=Date.now()}
  ensureState(state);
  const item=state.outbox.find(o=>o.id===deliveryId);
  if(!item)return {missing:true};
- if(accepted){state.outbox=state.outbox.filter(o=>o.id!==deliveryId);return {delivered:true};}
+ if(accepted){state.deliveryReceipts??=[];state.deliveryReceipts.push({subscriptionId:item.subscriptionId,eventId:item.event.eventId,deliveredAt:now});if(state.deliveryReceipts.length>MAX_EVENTS*2)state.deliveryReceipts.splice(0,state.deliveryReceipts.length-MAX_EVENTS*2);state.outbox=state.outbox.filter(o=>o.id!==deliveryId);return {delivered:true};}
  if(status===410||status===413){state.outbox=state.outbox.filter(o=>o.id!==deliveryId);return {terminal:true,status};}
  item.attempts++;
  if(item.attempts>=8){item.status='dead';item.lastStatus=status;return {dead:true};}
