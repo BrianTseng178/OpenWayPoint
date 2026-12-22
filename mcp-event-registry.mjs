@@ -17,7 +17,7 @@ const fail=(code,message)=>{throw Object.assign(new Error(message),{code})};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const boundedString=(v,max)=>typeof v==='string'&&v.trim().length>0&&Buffer.byteLength(v,'utf8')<=max;
 
-function safeTask(task,includeOrigin=false){const copy=structuredClone(task);if(!includeOrigin){delete copy.originToken;delete copy.originTokenHash;}return copy;}
+function safeTask(task,includeOrigin=false){const copy=structuredClone(task);delete copy.originTokenHash;if(!includeOrigin)delete copy.originToken;return copy;}
 function ensureState(state){
  if(!object(state))fail('invalid_state','State must be an object');
  state.tasks??=[];
