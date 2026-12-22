@@ -20,7 +20,7 @@ export const taskEvents = Object.freeze([
   name:'task.completed',
   description:'A task delegated from this conversation has completed. Retrieve its full result with get_task_result using task_id.',
   delivery:['webhook'],
-  inputSchema:{type:'object',properties:{task_id:{type:'string',minLength:1,maxLength:128}},required:['task_id'],additionalProperties:false},
+  inputSchema:{type:'object',properties:{task_id:{type:'string',minLength:1,maxLength:128},origin_token:{type:'string',minLength:43,maxLength:43}},required:['task_id','origin_token'],additionalProperties:false},
   payloadSchema:{type:'object',properties:{task_id:{type:'string'},status:{type:'string',enum:['completed']}},required:['task_id','status'],additionalProperties:false}
  },
  {
