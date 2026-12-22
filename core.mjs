@@ -211,11 +211,11 @@ export function handler(c,db=database(c)){
      check(grant?.kind==='access',401,'invalid_token');delete headers['WWW-Authenticate'];
      const reply=result=>json({jsonrpc:'2.0',id:x.id,result});
      check(x.jsonrpc==='2.0');
-     if(x.method==='initialize')return reply({protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(x.params?.protocolVersion)?x.params.protocolVersion:'2025-11-25',capabilities:{tools:{},...(c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback?{events:{}}:{})},serverInfo:{name:'OpenWayPoint',version:'0.1.0-alpha.2'}});
+     if(x.method==='initialize')return reply({protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(x.params?.protocolVersion)?x.params.protocolVersion:'2025-11-25',capabilities:{tools:{},...(grant.lifecycle&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback?{events:{}}:{})},serverInfo:{name:'OpenWayPoint',version:'0.1.0-alpha.2'}});
      if(x.method==='notifications/initialized')return new Response(null,{status:202,headers});
      if(x.method==='ping')return reply({});
-     if(x.method==='events/list'&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback)return reply({events:listEvents()});
-     if(x.method==='events/subscribe'&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback){
+     if(x.method==='events/list'&&grant.lifecycle&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback)return reply({events:listEvents()});
+     if(x.method==='events/subscribe'&&grant.lifecycle&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback){
       try{
        for(let n=0;n<4;n++){
         const {version,data}=await db.read();
@@ -226,7 +226,7 @@ export function handler(c,db=database(c)){
        fail(409,'conflict');
       }catch(e){return json({jsonrpc:'2.0',id:x.id,error:{code:e.code==='callback_error'?-32015:-32602,message:e.message||'Subscription failed'}});}
      }
-     if(x.method==='events/unsubscribe'&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback){
+     if(x.method==='events/unsubscribe'&&grant.lifecycle&&c.eventBridge?.verifyCallback&&c.eventBridge?.sendCallback){
       try{
        for(let n=0;n<4;n++){
         const {version,data}=await db.read();
