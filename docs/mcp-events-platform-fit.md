@@ -65,3 +65,32 @@ The egress relay is code-only at this point. It has not been deployed, configure
 - Do not broadcast results to all conversations.
 - Do not use a single shared Dot conversation as the result destination.
 - Do not treat HTTP 2xx as proof that Dot executed or that ChatGPT visibly responded.
+
+
+## Dot execution reliability gate
+
+OpenAI's documentation confirms that MCP Events can be used in eligible Dots and that ChatGPT follows the user's configured instructions after receiving an event. This does not guarantee that every event will produce a visible reply or that a Dot will call the expected tools.
+
+Recent community reports describe cases where callback verification and HTTP 2xx delivery succeeded but a Dot did not visibly run or reply. These are reports, not an official statement of platform behavior:
+- https://community.openai.com/t/mcp-events-verified-subscription-and-webhook-http-200-but-dot-task-never-runs/1404198
+- https://github.com/openai/codex/issues/55116
+
+Therefore the acceptance gate must distinguish:
+1. Callback delivery accepted (HTTP 2xx).
+2. Dot event-triggered run actually started.
+3. Dot retrieved the correct task and performed the requested work.
+4. Dot submitted a result.
+5. The original subscribed chat received and displayed the completion event.
+
+Only steps 2–5 establish the intended user outcome. If Dot execution is unavailable or unreliable in the target account, do not represent MCP Events as a working background worker. Reconsider the execution mechanism while preserving per-chat result routing.
+
+## Protocol details checked against current OpenAI guidance
+
+- Event payload schemas describe the event's `data` object; application data belongs under `data`, not as arbitrary top-level fields.
+- The top-level event envelope contains `eventId`, `name`, ISO-8601 `timestamp`, `data`, and `cursor`.
+- The verification envelope is a protocol control payload: `{type: "verification", challenge: "..."}`.
+- The `webhook-id` header must equal the event envelope's `eventId`.
+- `events/unsubscribe` identifies the subscription by the original event name, arguments, and callback URL; it does not send the signing secret.
+- A 2xx callback response acknowledges receipt only; ChatGPT processes the event asynchronously.
+
+Source: https://developers.openai.com/plugins/build/mcp-events
