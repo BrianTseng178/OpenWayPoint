@@ -51,7 +51,7 @@ function appendEvent(state,{owner,name,data,occurredAt=Date.now()}){
  const event={eventId:eventId(),name,timestamp:nowIso(occurredAt),data:structuredClone(data),cursor:null};
  state.eventLog.push({owner,event});
  if(state.eventLog.length>MAX_EVENTS)state.eventLog.splice(0,state.eventLog.length-MAX_EVENTS);
- for(const sub of subscriptionFor(state,{owner,name,args:data,now:occurredAt})){
+ for(const sub of subscriptionFor(state,{owner,principal,name,args:data,now:occurredAt})){
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:sub.id,callbackUrl:sub.callbackUrl,secret:sub.secret,event,attempts:0,nextAttemptAt:occurredAt,status:'pending'});
  }
@@ -87,7 +87,7 @@ export async function subscribeEvent(state,{owner,principal,params,verifyCallbac
  if(existing)Object.assign(existing,subscription);else state.subscriptions.push(subscription);
  // Replay matching retained events so a task that completed before the chat subscribed is not lost.
  for(const record of state.eventLog){
-  if(record.owner!==owner||record.event.name!==name||!matches(record.event,args))continue;
+  if(record.owner!==owner||(record.principal&&record.principal!==principal)||record.event.name!==name||!matches(record.event,args))continue;
   if(state.deliveryReceipts.some(r=>r.subscriptionId===id&&r.eventId===record.event.eventId))continue;\n  if(state.outbox.some(o=>o.subscriptionId===id&&o.event.eventId===record.event.eventId))continue;
   if(state.outbox.length>=MAX_OUTBOX)fail('capacity','Event outbox is full');
   state.outbox.push({id:randomBytes(16).toString('hex'),subscriptionId:id,callbackUrl:delivery.url,secret:delivery.secret,event:record.event,attempts:0,nextAttemptAt:now,status:'pending'});
@@ -109,13 +109,13 @@ export function unsubscribeEvent(state,{owner,principal,params}){
  return {};
 }
 
-export function createTask(state,{owner,queueId,title,brief,idempotencyKey,now=Date.now()}){
+export function createTask(state,{owner,originPrincipal,queueId,title,brief,idempotencyKey,now=Date.now()}){
  ensureState(state);
- if(!boundedString(owner,256)||!boundedString(queueId,128)||!boundedString(title,160)||!boundedString(brief,MAX_TASK_TEXT)||!boundedString(idempotencyKey,128))fail('invalid_params','Invalid task fields');
+ if(!boundedString(owner,256)||!boundedString(originPrincipal,256)||!boundedString(queueId,128)||!boundedString(title,160)||!boundedString(brief,MAX_TASK_TEXT)||!boundedString(idempotencyKey,128))fail('invalid_params','Invalid task fields');
  const prior=state.tasks.find(t=>t.owner===owner&&t.idempotencyKey===idempotencyKey);
  if(prior)return structuredClone(prior);
  if(state.tasks.filter(t=>t.owner===owner&&t.status!=='completed'&&t.status!=='failed').length>=MAX_TASKS)fail('capacity','Too many active tasks');
- const task={taskId:taskId(),owner,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
+ const task={taskId:taskId(),owner,originPrincipal,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
  state.tasks.push(task);
  appendEvent(state,{owner,name:'task.created',data:{task_id:task.taskId,queue_id:queueId,summary:title.trim()},occurredAt:now});
  return structuredClone(task);
@@ -150,7 +150,7 @@ export function submitTaskResult(state,{owner,taskId:id,workerId,result,now=Date
  }
  if(task.status!=='running'||task.claim?.workerId!==workerId||task.claim.expiresAt<=now)fail('conflict','Worker does not hold a valid task lease');
  task.status='completed';task.result=result;task.updatedAt=now;task.completedAt=now;
- appendEvent(state,{owner,name:'task.completed',data:{task_id:id,status:'completed'},occurredAt:now});
+ appendEvent(state,{owner,principal:task.originPrincipal,name:'task.completed',data:{task_id:id,status:'completed'},occurredAt:now});
  return structuredClone(task);
 }
 
@@ -162,7 +162,7 @@ export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
  if(task.status==='completed'||task.status==='failed')return structuredClone(task);
  if(task.status!=='running'||task.claim?.workerId!==workerId||task.claim.expiresAt<=now)fail('conflict','Worker does not hold a valid task lease');
  task.status='failed';task.error=error;task.updatedAt=now;task.completedAt=now;
- appendEvent(state,{owner,name:'task.failed',data:{task_id:id,status:'failed'},occurredAt:now});
+ appendEvent(state,{owner,principal:task.originPrincipal,name:'task.failed',data:{task_id:id,status:'failed'},occurredAt:now});
  return structuredClone(task);
 }
 
