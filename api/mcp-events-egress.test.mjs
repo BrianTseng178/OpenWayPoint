@@ -50,3 +50,15 @@ test('egress relay rejects stale timestamps',async()=>{
  assert.equal(res.statusCode,401);
  assert.deepEqual(JSON.parse(res.body),{error:'invalid_timestamp'});
 });
+
+
+test('egress health endpoint reports configuration state without revealing secrets',async()=>{
+ process.env.VERCEL_AUTOMATION_BYPASS_SECRET='health-secret-with-at-least-32-characters';
+ const res=response();
+ const req=Readable.from([]);
+ req.method='GET';req.headers={};
+ await handler(req,res);
+ assert.equal(res.statusCode,200);
+ assert.deepEqual(JSON.parse(res.body),{ok:true,relaySecretConfigured:true});
+ assert.equal(res.body.includes(process.env.VERCEL_AUTOMATION_BYPASS_SECRET),false);
+});
