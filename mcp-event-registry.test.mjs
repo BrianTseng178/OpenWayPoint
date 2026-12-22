@@ -47,12 +47,12 @@ test('tasks route to exact filters and replay completion when origin subscribes 
  // Unknown filters are rejected before subscription storage.
  assert.ok(dotSub instanceof Error);
  const dot=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1300});
- assert.equal(takeDueDeliveries(state).filter(d=>d.subscriptionId===dot.id).length,1);
+ assert.equal(takeDueDeliveries(state,{now:1300}).filter(d=>d.subscriptionId===dot.id).length,1);
  const claimed=claimTask(state,{owner,taskId:task.taskId,workerId:'dot-worker',now:1400});
  assert.equal(Object.hasOwn(claimed,'originToken'),false);
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot-worker',result:'Completed result',now:1500});
  const origin=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken}),verifyCallback:verify,now:1600});
- const due=takeDueDeliveries(state).filter(d=>d.subscriptionId===origin.id);
+ const due=takeDueDeliveries(state,{now:1600}).filter(d=>d.subscriptionId===origin.id);
  assert.equal(due.length,1);
  assert.equal(due[0].event.data.task_id,task.taskId);
  assert.equal(getTask(state,{owner,taskId:task.taskId}).result,'Completed result');
