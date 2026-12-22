@@ -3,6 +3,7 @@ import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {createInterface} from 'node:readline/promises';
 import {fileURLToPath} from 'node:url';
 import {workerUrl,waitForDeployment} from './deployment-check.mjs';
+import {assertSafeDeploymentTarget} from './deployment-preflight.mjs';
 
 const cli=process.env.OPENWAYPOINT_WRANGLER||'wrangler';
 const defaultRelay='https://owp-gate0-bf54ec2e6b-cy3y9vcq8-brian-b7ae.vercel.app/api/mcp-events-egress';
@@ -18,11 +19,10 @@ if(!existsSync('wrangler.json')||!existsSync('.local/endpoint.json'))throw Error
 const config=JSON.parse(readFileSync('wrangler.json','utf8'));
 const endpoint=JSON.parse(readFileSync('.local/endpoint.json','utf8'));
 if(typeof endpoint.base!=='string'||!/^owp-work-[a-f0-9]{12}\./.test(new URL(endpoint.base).hostname))throw Error('Invalid installed Worker origin.');
+const target=assertSafeDeploymentTarget(config,endpoint);
+console.log('Verified isolated QA target:',target.workerName);
+run(['whoami']);
 const prompt=createInterface({input:process.stdin,output:process.stdout});
-console.log('Target Cloudflare Worker:',config.name);
-console.log('This deploys only to the Worker in this local wrangler.json. Do not continue if this is your production instance.');
-const confirmation=(await prompt.question('Type the exact Worker name to confirm this is the isolated QA instance: ')).trim();
-if(confirmation!==config.name){prompt.close();throw Error('QA Worker confirmation did not match; no deployment performed.');}
 const relayUrl=(await prompt.question('Vercel relay URL (Enter for the isolated QA preview): ')).trim()||process.env.OPENWAYPOINT_EGRESS_RELAY_URL||defaultRelay;
 prompt.close();
 const relay=new URL(relayUrl);
