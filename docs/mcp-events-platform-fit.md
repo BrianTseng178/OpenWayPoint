@@ -100,7 +100,7 @@ Source: https://developers.openai.com/plugins/build/mcp-events
 
 A Vercel preview deployment has been created for the egress function. It is protected by Vercel Deployment Protection; it is not a production alias.
 
-- Preview endpoint: `https://owp-gate0-bf54ec2e6b-cll3w39kg-brian-b7ae.vercel.app/api/mcp-events-egress`
+- Preview endpoint: `https://owp-gate0-bf54ec2e6b-cy3y9vcq8-brian-b7ae.vercel.app/api/mcp-events-egress`
 - Deployment state: READY.
 - A Vercel Protection Bypass for Automation secret named `OpenWayPoint QA MCP event relay` has been created with `isEnvVar=true`.
 - The relay API uses `EGRESS_RELAY_SECRET` when configured; for this isolated QA deployment it can fall back to Vercel's `VERCEL_AUTOMATION_BYPASS_SECRET` environment variable.
