@@ -30,7 +30,7 @@ test('egress relay rejects invalid signatures before attempting callback deliver
 test('egress relay authenticates timestamped raw-body signatures before validating payload',async()=>{
  process.env.EGRESS_RELAY_SECRET='test-relay-secret-with-at-least-32-bytes';
  const timestamp=String(Math.floor(Date.now()/1000));
- const raw=JSON.stringify({url:'http://localhost/callback'});
+ const raw=JSON.stringify({url:'http://localhost/callback',secret:'whsec_'+Buffer.alloc(32,1).toString('base64'),event:{type:'verification',challenge:'test-challenge'},eventId:'evt_2',subscriptionId:'sub_1',verification:true});
  const signature='v1='+createHmac('sha256',process.env.EGRESS_RELAY_SECRET).update(timestamp+'.').update(raw).digest('base64');
  const req=request(raw,signature);
  req.headers['x-owp-timestamp']=timestamp;
