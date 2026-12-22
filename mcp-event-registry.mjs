@@ -178,15 +178,20 @@ export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
  return safeTask(task);
 }
 
-export function takeDueDeliveries(state,{now=Date.now(),limit=20}={}){
+export function takeDueDeliveries(state,{now=Date.now(),limit=20,leaseMs=30000}={}){
  ensureState(state);
- return state.outbox.filter(o=>o.status==='pending'&&o.nextAttemptAt<=now).slice(0,limit).map(item=>structuredClone(item));
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100||!Number.isSafeInteger(leaseMs)||leaseMs<10000||leaseMs>120000)fail('invalid_params','Invalid outbox claim parameters');
+ const due=state.outbox.filter(o=>o.status==='pending'&&o.nextAttemptAt<=now&&(!o.leaseUntil||o.leaseUntil<=now)).slice(0,limit);
+ for(const item of due){item.leaseToken=randomBytes(16).toString('hex');item.leaseUntil=now+leaseMs;}
+ return due.map(item=>structuredClone(item));
 }
 
-export function settleDelivery(state,{deliveryId,accepted,status,now=Date.now()}){
+export function settleDelivery(state,{deliveryId,leaseToken,accepted,status,now=Date.now()}){
  ensureState(state);
  const item=state.outbox.find(o=>o.id===deliveryId);
  if(!item)return {missing:true};
+ if(!leaseToken||item.leaseToken!==leaseToken||item.leaseUntil<=now)return {stale:true};
+ delete item.leaseToken;delete item.leaseUntil;
  if(accepted){state.deliveryReceipts??=[];state.deliveryReceipts.push({subscriptionId:item.subscriptionId,eventId:item.event.eventId,deliveredAt:now});if(state.deliveryReceipts.length>MAX_EVENTS*2)state.deliveryReceipts.splice(0,state.deliveryReceipts.length-MAX_EVENTS*2);state.outbox=state.outbox.filter(o=>o.id!==deliveryId);return {delivered:true};}
  if(status===410||status===413){state.outbox=state.outbox.filter(o=>o.id!==deliveryId);return {terminal:true,status};}
  item.attempts++;
