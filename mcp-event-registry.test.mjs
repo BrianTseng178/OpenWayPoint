@@ -88,7 +88,8 @@ test('outbox retries transient errors and drops 410/413',()=>{
  const delivery=takeDueDeliveries(state,{now:1100})[0];
  assert.equal(settleDelivery(state,{deliveryId:delivery.id,leaseToken:delivery.leaseToken,accepted:false,status:503,now:1200}).retry,true);
  assert.equal(takeDueDeliveries(state,{now:1200}).length,0);
- const retry=takeDueDeliveries(state,{now:3200})[0];\n assert.equal(settleDelivery(state,{deliveryId:retry.id,leaseToken:retry.leaseToken,accepted:false,status:410,now:3300}).terminal,true);
+ const retry=takeDueDeliveries(state,{now:3200})[0];
+ assert.equal(settleDelivery(state,{deliveryId:retry.id,leaseToken:retry.leaseToken,accepted:false,status:410,now:3300}).terminal,true);
  assert.equal(takeDueDeliveries(state,{now:999999}).length,0);
 });
 
