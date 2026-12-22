@@ -1,6 +1,6 @@
 # Multi-chat Dot task routing
 
-Status: protocol primitives implemented on the feature branch; MCP endpoint integration, durable task queue, safe webhook transport, and end-to-end behavior are not implemented or production-ready.
+Status: MCP endpoint and scheduled outbox integration are implemented behind an explicit relay-configuration gate on the feature branch. Live ChatGPT/Dot callbacks, relay deployment, and account-level end-to-end behavior remain unverified.
 
 ## Required outcome
 
@@ -64,7 +64,9 @@ Never broadcast task results to every chat, infer an origin from latest activity
 - `events.mjs` adds the intended event catalog, canonical JSON, deterministic subscription identity, secret validation, verification envelope, and Standard Webhooks signing primitives.
 - `relay/secure-webhook.mjs` adds DNS resolution, public-IP validation, pinned Node HTTPS lookup, original-host TLS SNI, redirect refusal, timeouts, response limits, and callback challenge verification.
 - `api/mcp-events-egress.mjs` adds a timestamped-HMAC-authenticated Vercel Node egress endpoint. It is not deployed or configured yet.
-- `mcp-event-registry.mjs` adds a testable state model for per-chat subscriptions, callback verification, task creation/claim/completion, event filtering, retained-event replay, a retryable outbox with delivery leases, and one-time origin-token binding.
+- `mcp-event-registry.mjs` adds per-chat subscriptions, callback verification, task creation/claim/completion, event filtering, retained-event replay, a retryable outbox with delivery leases, and one-time origin-token binding.
+- `task-tools.mjs` exposes create/get/claim/submit/fail/result tools. `core.mjs` now wires these tools plus `events/list`, `events/subscribe`, and `events/unsubscribe` into the authenticated MCP endpoint. The server advertises event capability and task tools only when the secure relay configuration is present.
+- `relay-client.mjs` signs Worker-to-Vercel relay requests and supports Vercel's automation protection-bypass header. `worker.mjs` adds a scheduled outbox processor; `settings.mjs` enables a one-minute Cron trigger and `install.mjs` persists the Worker origin for scheduled execution.
 - `events.test.mjs`, `relay/secure-webhook.test.mjs`, `api/mcp-events-egress.test.mjs`, and `mcp-event-registry.test.mjs` cover the protocol primitives, task state transitions, routing filters, replay, and relay boundary.
 - `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. The first Actions run passed; the latest registry changes are awaiting their queued Actions run.
 - The new registry is a standalone prototype and is not yet wired into `core.mjs` or the live MCP endpoint.
