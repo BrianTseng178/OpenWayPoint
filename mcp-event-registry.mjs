@@ -144,10 +144,10 @@ export function claimTask(state,{owner,taskId:id,workerId,leaseMs=120000,now=Dat
  if(!boundedString(workerId,128)||!Number.isSafeInteger(leaseMs)||leaseMs<10000||leaseMs>600000)fail('invalid_params','Invalid task claim');
  const task=state.tasks.find(t=>t.owner===owner&&t.taskId===id);
  if(!task)fail('not_found','Task not found');
- if(task.status==='completed'||task.status==='failed')return structuredClone(task);
+ if(task.status==='completed'||task.status==='failed')return safeTask(task);
  if(task.status==='running'&&task.claim?.expiresAt>now&&task.claim.workerId!==workerId)fail('conflict','Task is already claimed');
  task.status='running';task.claim={workerId,expiresAt:now+leaseMs};task.updatedAt=now;
- return structuredClone(task);
+ return safeTask(task);
 }
 
 export function submitTaskResult(state,{owner,taskId:id,workerId,result,now=Date.now()}){
@@ -156,13 +156,13 @@ export function submitTaskResult(state,{owner,taskId:id,workerId,result,now=Date
  const task=state.tasks.find(t=>t.owner===owner&&t.taskId===id);
  if(!task)fail('not_found','Task not found');
  if(task.status==='completed'){
-  if(task.claim?.workerId===workerId&&task.result===result)return structuredClone(task);
+  if(task.claim?.workerId===workerId&&task.result===result)return safeTask(task);
   fail('conflict','Task already completed with a different result');
  }
  if(task.status!=='running'||task.claim?.workerId!==workerId||task.claim.expiresAt<=now)fail('conflict','Worker does not hold a valid task lease');
  task.status='completed';task.result=result;task.updatedAt=now;task.completedAt=now;
  appendEvent(state,{owner,targetSubscriptionId:task.originSubscriptionId,name:'task.completed',data:{task_id:id,status:'completed'},occurredAt:now});
- return structuredClone(task);
+ return safeTask(task);
 }
 
 export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
@@ -170,11 +170,11 @@ export function failTask(state,{owner,taskId:id,workerId,error,now=Date.now()}){
  if(!boundedString(workerId,128)||!boundedString(error,2000))fail('invalid_params','Invalid task failure');
  const task=state.tasks.find(t=>t.owner===owner&&t.taskId===id);
  if(!task)fail('not_found','Task not found');
- if(task.status==='completed'||task.status==='failed')return structuredClone(task);
+ if(task.status==='completed'||task.status==='failed')return safeTask(task);
  if(task.status!=='running'||task.claim?.workerId!==workerId||task.claim.expiresAt<=now)fail('conflict','Worker does not hold a valid task lease');
  task.status='failed';task.error=error;task.updatedAt=now;task.completedAt=now;
  appendEvent(state,{owner,targetSubscriptionId:task.originSubscriptionId,name:'task.failed',data:{task_id:id,status:'failed'},occurredAt:now});
- return structuredClone(task);
+ return safeTask(task);
 }
 
 export function takeDueDeliveries(state,{now=Date.now(),limit=20}={}){
