@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {
  taskEvents,subscriptionIdentity,validateCallbackUrl,validateWebhookSecret,
  verificationEnvelope,newChallenge
@@ -40,7 +40,7 @@ function validateArguments(event,args){
  return structuredClone(args);
 }
 function matches(event,args){
- return Object.entries(args).every(([key,value])=>event.data?.[key]===value);
+ return Object.entries(args).filter(([key])=>key!=='origin_token').every(([key,value])=>event.data?.[key]===value);
 }
 function eventId(){return 'evt_'+randomBytes(18).toString('base64url')}
 function taskId(){return 'task_'+randomBytes(18).toString('base64url')}
@@ -74,7 +74,7 @@ export async function subscribeEvent(state,{owner,principal,params,verifyCallbac
  if(name==='task.completed'||name==='task.failed'){
   boundTask=state.tasks.find(t=>t.owner===owner&&t.taskId===args.task_id);
   if(!boundTask)fail('not_found','Task not found for this completion subscription');
-  if(boundTask.originSubscriptionId&&boundTask.originSubscriptionId!==id)fail('conflict','This task is already bound to another originating conversation');
+  if(typeof args.origin_token!=='string'||createHash('sha256').update(args.origin_token).digest('hex')!==boundTask.originTokenHash)fail('unauthorized','Invalid task origin capability');\n  if(boundTask.originSubscriptionId&&boundTask.originSubscriptionId!==id)fail('conflict','This task is already bound to another originating conversation');
  }
  const cacheKey=principal+'\n'+delivery.url;
  const cached=state.verifiedCallbacks.find(v=>v.key===cacheKey&&v.expiresAt>now);
@@ -124,7 +124,7 @@ export function createTask(state,{owner,queueId,title,brief,idempotencyKey,now=D
  const prior=state.tasks.find(t=>t.owner===owner&&t.idempotencyKey===idempotencyKey);
  if(prior)return structuredClone(prior);
  if(state.tasks.filter(t=>t.owner===owner&&t.status!=='completed'&&t.status!=='failed').length>=MAX_TASKS)fail('capacity','Too many active tasks');
- const task={taskId:taskId(),owner,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
+ const originToken=randomBytes(32).toString('base64url');\n const task={taskId:taskId(),owner,queueId,title:title.trim(),brief:brief.trim(),idempotencyKey,originToken,originTokenHash:createHash('sha256').update(originToken).digest('hex'),status:'queued',createdAt:now,updatedAt:now,claim:null,result:null,error:null};
  state.tasks.push(task);
  appendEvent(state,{owner,name:'task.created',data:{task_id:task.taskId,queue_id:queueId,summary:title.trim()},occurredAt:now});
  return structuredClone(task);
