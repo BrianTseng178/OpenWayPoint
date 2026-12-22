@@ -13,7 +13,7 @@ const blank=()=>({tasks:[],subscriptions:[],eventLog:[],outbox:[],verifiedCallba
 
 test('event catalog publishes task lifecycle filters and payload schemas',()=>{
  assert.deepEqual(listEvents().map(e=>e.name),['task.created','task.completed','task.failed']);
- assert.deepEqual(listEvents()[1].inputSchema.required,['task_id']);
+ assert.deepEqual(listEvents()[1].inputSchema.required,['task_id','origin_token']);
 });
 
 test('subscription verifies callback, persists identity, refreshes idempotently and unsubscribes',async()=>{
@@ -54,7 +54,7 @@ test('tasks route to exact filters and replay completion when origin subscribes 
  const due=takeDueDeliveries(state).filter(d=>d.subscriptionId===origin.id);
  assert.equal(due.length,1);
  assert.equal(due[0].event.data.task_id,task.taskId);
- assert.equal(getTask(state,{owner,taskId:task.taskId}).result,'Completed result');
+ assert.equal(getTask(state,{owner,taskId:task.taskId}).result,'Completed result');\n assert.equal(Object.hasOwn(getTask(state,{owner,taskId:task.taskId}),'originToken'),false);
 });
 
 test('task lease prevents competing workers and allows safe expiry reclaim',()=>{
