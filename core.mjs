@@ -267,3 +267,34 @@ export function handler(c,db=database(c)){
   }catch(e){return json({error:e.status?e.message:'unavailable'},e.status||503)}
  };
 }
+
+
+export async function processEventOutbox(c,db=database(c)){
+ if(typeof c.eventBridge?.sendCallback!=='function')return {disabled:true,claimed:0,delivered:0,retried:0};
+ let deliveries=[];
+ for(let attempt=0;attempt<4;attempt++){
+  const {version,data}=await db.read();
+  deliveries=takeDueDeliveries(data,{limit:20});
+  if(!deliveries.length)return {disabled:false,claimed:0,delivered:0,retried:0};
+  if(await db.write(version,data))break;
+  deliveries=[];
+ }
+ if(!deliveries.length)return {disabled:false,claimed:0,delivered:0,retried:0,conflict:true};
+ let delivered=0,retried=0;
+ for(const delivery of deliveries){
+  let result;
+  try{result=await c.eventBridge.sendCallback(delivery);}
+  catch{result={accepted:false,status:0};}
+  let settled=false;
+  for(let attempt=0;attempt<4;attempt++){
+   const {version,data}=await db.read();
+   const outcome=settleDelivery(data,{deliveryId:delivery.id,leaseToken:delivery.leaseToken,accepted:result?.accepted===true,status:Number(result?.status)||0});
+   if(outcome.delivered){delivered++;settled=true;}
+   else if(outcome.retry||outcome.dead||outcome.terminal||outcome.stale||outcome.missing){if(outcome.retry)retried++;settled=true;}
+   if(await db.write(version,data)){break;}
+   settled=false;
+  }
+  if(!settled)retried++;
+ }
+ return {disabled:false,claimed:deliveries.length,delivered,retried};
+}
