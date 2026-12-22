@@ -23,10 +23,10 @@ Official reference: https://developers.openai.com/plugins/build/mcp-events
 
 A task has an immutable `task_id`, owner identity, queue, origin subscription identity, state, idempotency key, and result reference.
 
-1. Chat A calls `create_task`. Chat A subscribes to `task.completed` with `task_id` as the filter.
+1. Chat A calls `create_task` and receives `task_id` plus a one-time `origin_token`. Chat A subscribes to `task.completed` with both values; the server binds the task to that callback subscription.
 2. Chat B independently creates another task and subscribes to its own `task_id`.
 3. Dot maintains a persistent subscription to `task.created` for the owner's queue. The event payload contains only task ID and a short summary. Dot retrieves the authoritative task through `get_task`.
-4. Dot claims each task and later calls `submit_result` with the matching task ID.
+4. Dot claims each task and later calls `submit_task_result` with the matching task ID.
 5. OpenWayPoint emits `task.completed` only to the matching origin subscription.
 6. Chat A receives only A's result; Chat B receives only B's result.
 
@@ -37,7 +37,8 @@ Never broadcast task results to every chat, infer an origin from latest activity
 - `create_task`: create an owner-scoped task with an idempotency key.
 - `get_task`: return the authorized task brief and state.
 - `claim_task`: atomically claim a queued task with a lease to prevent duplicate execution.
-- `submit_result`: append a completion result once; exact retries are idempotent.
+- `submit_task_result`: append a completion result once; exact retries are idempotent.
+- `fail_task`: mark a claimed task as failed and notify only its originating chat.
 - `get_task_result`: retrieve the full result if the event payload is abbreviated.
 
 ## State and delivery requirements
@@ -55,7 +56,7 @@ Never broadcast task results to every chat, infer an origin from latest activity
 ## Security and infrastructure gates
 
 1. Callback validation must require HTTPS, reject credentials/fragments, block private/local/reserved destinations, validate DNS at connection time, pin the validated destination for the connection, preserve TLS hostname verification, and refuse redirects. A normal Worker `fetch()` after a separate DNS lookup does not pin the address and is not sufficient by itself.
-2. The current Worker has only a D1 binding and an encrypted single-row vault. Durable retries need a real durable execution mechanism (for example, Cloudflare Queues or a Durable Object alarm) and explicit deployment bindings. Do not claim reliability from an in-request retry loop.
+2. The current Worker persists the task/subscription/outbox state inside its existing encrypted single-row vault and drains the outbox with a one-minute Cron trigger. This provides durable retry across Worker invocations, but it is a bounded single-owner alpha design, not a high-throughput queue. The vault has a 340 KB total workspace limit; reject writes that exceed it. Do not claim high-scale queue guarantees.
 3. Additive schema/deployment changes must preserve the existing encrypted vault, owner key, data key, instance hostname, and OAuth grants. Never rerun `init.sql` as a migration.
 4. Verify ChatGPT subscription lifecycle separately in two ordinary chats and one Dot. HTTP 2xx only proves webhook receipt; it does not prove Dot execution or visible ChatGPT response.
 
@@ -68,10 +69,11 @@ Never broadcast task results to every chat, infer an origin from latest activity
 - `task-tools.mjs` exposes create/get/claim/submit/fail/result tools. `core.mjs` now wires these tools plus `events/list`, `events/subscribe`, and `events/unsubscribe` into the authenticated MCP endpoint. The server advertises event capability and task tools only when the secure relay configuration is present.
 - `relay-client.mjs` signs Worker-to-Vercel relay requests and supports Vercel's automation protection-bypass header. `worker.mjs` adds a scheduled outbox processor; `settings.mjs` enables a one-minute Cron trigger and `install.mjs` persists the Worker origin for scheduled execution.
 - `events.test.mjs`, `relay/secure-webhook.test.mjs`, `api/mcp-events-egress.test.mjs`, and `mcp-event-registry.test.mjs` cover the protocol primitives, task state transitions, routing filters, replay, and relay boundary.
-- `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. The first Actions run passed; the latest registry changes are awaiting their queued Actions run.
-- The new registry is a standalone prototype and is not yet wired into `core.mjs` or the live MCP endpoint.
-- No callback is sent, no task is dispatched, and no production deployment or database migration has been performed.
-- `validateCallbackUrl` is only a syntactic URL check. The separate Node relay adds DNS-pinned transport, but must not be used until deployed and configured with a strong shared secret.
+- `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. Latest GitHub Actions run on Node.js 24: 43 tests passed, 0 failed.
+- `core.mjs` wires task tools and the MCP Events lifecycle. The Worker advertises `events` and task tools only when the relay URL and shared secret are configured.
+- `worker.mjs` runs the persisted outbox on a one-minute Cron trigger. The Vercel relay is code-only and has not been deployed/configured; no live ChatGPT callback or Dot run has occurred.
+- No production deployment, existing D1 migration, credential rotation, or merge has been performed.
+- `validateCallbackUrl` is only a syntactic URL check. The separate Node relay adds DNS-pinned transport and must not be used until deployed with a strong HMAC secret and the Vercel protection-bypass secret.
 
 ## Acceptance test
 
