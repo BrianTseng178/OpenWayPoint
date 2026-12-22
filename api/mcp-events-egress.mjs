@@ -37,7 +37,7 @@ export default async function handler(req,res){
   const {url,secret,event,eventId,subscriptionId,verification}=payload;
   if(typeof url!=='string'||typeof secret!=='string'||!event||typeof event!=='object'||typeof eventId!=='string'||typeof subscriptionId!=='string')return json(res,400,{error:'invalid_payload'});
   const result=await sendSignedCallback({url,secret,event,eventId,subscriptionId,verification:verification===true});
-  return json(res,result.accepted?200:502,result);
+  return json(res,result.accepted?200:(result.status===410||result.status===413?result.status:502),result);
  }catch(error){
   const status=error.status||(/challenge verification|Callback URL|DNS|redirect|secret/i.test(error.message)?400:502);
   return json(res,status,{error:status===413?'payload_too_large':'callback_delivery_failed'});
