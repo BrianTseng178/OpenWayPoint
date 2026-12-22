@@ -23,7 +23,8 @@ function ensureState(state){
  state.subscriptions??=[];
  state.eventLog??=[];
  state.outbox??=[];
- state.verifiedCallbacks??=[];\n state.deliveryReceipts??=[];
+ state.verifiedCallbacks??=[];
+ state.deliveryReceipts??=[];
  for(const key of ['tasks','subscriptions','eventLog','outbox','verifiedCallbacks','deliveryReceipts'])if(!Array.isArray(state[key]))fail('invalid_state','Invalid persisted state: '+key);
  return state;
 }
