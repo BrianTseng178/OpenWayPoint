@@ -46,18 +46,17 @@ Use a separate Node.js HTTPS egress relay for callback delivery. The feature bra
 - `api/mcp-events-egress.mjs`: a Vercel Node function that accepts only timestamped HMAC-authenticated requests from the OpenWayPoint Worker and forwards the signed callback.
 - `relay/secure-webhook.test.mjs` and `api/mcp-events-egress.test.mjs`: unit tests for IP classification, DNS pinning, TLS hostname, challenge verification, and relay authentication.
 
-The egress relay is code-only at this point. It has not been deployed, configured with a relay secret, or called by a live Worker. It is not yet wired into the MCP endpoint.
+The egress relay is deployed to a protected Vercel QA preview. The authenticated MCP endpoint, task tools, relay client, and scheduled outbox processor are integrated on the feature branch. The Worker is not yet configured to call the relay, and no live ChatGPT/Dot callback has been tested.
 
-## Remaining implementation gates
+## Remaining implementation and deployment gates
 
-1. Add the Cloudflare Queue producer/consumer bindings and dead-letter queue to the fresh-install configuration; provide a separate additive migration path for existing installs.
-2. Deploy the Node relay to an isolated Vercel preview and configure a unique shared secret on both sides. Do not expose this secret in source control or logs.
-3. Wire the Worker to authenticate and call only the fixed relay URL. The Worker must never forward a user-supplied arbitrary URL directly.
-4. Implement task storage and task MCP tools: `create_task`, `get_task`, `claim_task`, `submit_result`, and `get_task_result`.
-5. Implement `events/list`, `events/subscribe`, `events/unsubscribe`, persistent subscription storage, challenge verification, event queueing, and signed delivery.
-6. Advertise `events: {}` in `initialize` only when the complete event lifecycle is available.
-7. Test two ordinary chats and one Dot concurrently with synthetic tasks, reverse-order completions, duplicates, expiry, revocation, retries, and DLQ behavior.
-8. Deploy only to an isolated test instance. Do not migrate the existing user instance or rotate keys until the test passes.
+1. The feature branch now includes task MCP tools, `events/list` / `subscribe` / `unsubscribe`, persistent subscription and task state in the existing encrypted D1 vault, callback challenge verification, a leased outbox, and scheduled retries.
+2. The Node relay is deployed to a protected Vercel QA preview. The Worker still needs its one-time relay secret configuration.
+3. Before any Worker deployment, `deployment-preflight.mjs` checks an explicit `ENVIRONMENT: 'qa'` marker, generated Worker identity, exact workers.dev endpoint, isolated D1 name/ID, absence of custom routes/domains, and expected Cron configuration.
+4. Legacy installations without the explicit QA marker are classified as unknown and deployment is blocked. The preflight never silently upgrades an unknown installation to QA.
+5. Run `node inspect-event-relay-target.mjs` to perform a read-only inspection. It reads only non-secret deployment metadata and never prints credentials.
+6. After the target is proven to be isolated QA, run `node configure-event-relay.mjs` to configure the relay secret and deploy. No production deployment, migration, or key rotation is authorized by this workflow.
+7. Test two independent chats and one Dot concurrently, including reverse-order completions, duplicates, expiry, revocation, retries, and visible replies. An HTTP 2xx is not sufficient.
 
 ## Non-goals
 
@@ -106,11 +105,11 @@ A Vercel preview deployment has been created for the egress function. It is prot
 - The relay API uses `EGRESS_RELAY_SECRET` when configured; for this isolated QA deployment it can fall back to Vercel's `VERCEL_AUTOMATION_BYPASS_SECRET` environment variable.
 - The Worker client uses the same fallback and sends the bypass secret in `x-vercel-protection-bypass` plus an HMAC signature. This single-secret arrangement is only for isolated QA; production should use separate HMAC and bypass secrets.
 
-One-time Worker configuration:
-1. Open the Vercel project settings, go to Deployment Protection → Protection Bypass for Automation, and copy the secret with note `OpenWayPoint QA MCP event relay`.
-2. In the local OpenWayPoint installation folder, run `node configure-event-relay.mjs`.
-3. Confirm the exact Worker name only after verifying that the local `wrangler.json` targets the isolated QA instance (the script refuses to continue without this confirmation).
-4. Accept the default isolated QA relay URL and paste the Vercel secret into Wrangler's interactive secret prompt.
-5. The script stores the relay URL in the local Wrangler config, stores the secret only in Cloudflare Worker secrets, deploys the Worker, and waits for readiness.
+Safe Worker configuration:
+1. In the local OpenWayPoint installation folder, run `node inspect-event-relay-target.mjs`. This is read-only and prints only the Worker name, QA/unknown status, and reasons.
+2. New installs created by the updated installer are marked `ENVIRONMENT: qa`. The preflight also checks that the Worker name, workers.dev origin, D1 database, routes/domains, and Cron trigger all match the isolated-install pattern.
+3. Existing installations created before the QA marker was added are classified as `unknown`. The configuration script will refuse to deploy to them. Do not add the marker manually just to bypass this check.
+4. Only if the diagnostic reports `safe: true`, run `node configure-event-relay.mjs`, accept the default isolated QA relay URL, and paste the Vercel Protection Bypass for Automation secret named `OpenWayPoint QA MCP event relay` when Wrangler prompts.
+5. The configuration script re-runs the same preflight before any change, stores the secret only in Cloudflare Worker Secrets, deploys to the verified QA Worker, and waits for readiness.
 
-The script does not print or write the secret to the repository or local config. This step changes only the selected Worker instance; it does not change production data or OAuth grants.
+The diagnostic never reads secret files, and the configuration script never writes secrets to source control or local config. The QA marker is generated by the installer; a legacy/unknown installation is not automatically promoted.
