@@ -100,5 +100,5 @@ export async function sendSignedCallback({url,secret,event,eventId,subscriptionI
   try{actual=JSON.parse(response.body)?.challenge;}catch{}
   if(!verifyChallengeResponse(event.challenge,actual))throw new Error('Callback challenge verification failed');
  }
- return {accepted:true,status:response.status};
+ return {accepted:true,status:response.status,...(verification?{challenge:JSON.parse(response.body).challenge}:{})};
 }
