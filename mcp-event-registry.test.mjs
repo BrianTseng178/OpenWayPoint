@@ -54,7 +54,8 @@ test('tasks route to exact filters and replay completion when origin subscribes 
  const due=takeDueDeliveries(state).filter(d=>d.subscriptionId===origin.id);
  assert.equal(due.length,1);
  assert.equal(due[0].event.data.task_id,task.taskId);
- assert.equal(getTask(state,{owner,taskId:task.taskId}).result,'Completed result');\n assert.equal(Object.hasOwn(getTask(state,{owner,taskId:task.taskId}),'originToken'),false);
+ assert.equal(getTask(state,{owner,taskId:task.taskId}).result,'Completed result');
+ assert.equal(Object.hasOwn(getTask(state,{owner,taskId:task.taskId}),'originToken'),false);
 });
 
 test('task lease prevents competing workers and allows safe expiry reclaim',()=>{
