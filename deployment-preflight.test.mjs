@@ -9,9 +9,9 @@ const config=()=>({
  d1_databases:[{binding:'DB',database_name:'owp-work-a1b2c3d4e5f6-data',database_id:'123e4567-e89b-42d3-a456-426614174000'}],
  triggers:{crons:['* * * * *']}
 });
-const endpoint=()=>({base:'https://owp-work-a1b2c3d4e5f6.workers.dev',endpoint:'https://owp-work-a1b2c3d4e5f6.workers.dev/mcp'});
+const endpoint=()=>({base:'https://owp-work-a1b2c3d4e5f6.sofitbrian.workers.dev',endpoint:'https://owp-work-a1b2c3d4e5f6.sofitbrian.workers.dev/mcp'});
 
-test('accepts only a fully marked isolated QA Worker with its own D1 and workers.dev origin',()=>{
+test('accepts a fully marked isolated QA Worker with its account-scoped workers.dev origin',()=>{
  assert.equal(inspectDeploymentTarget(config(),endpoint()).safe,true);
  assert.doesNotThrow(()=>assertSafeDeploymentTarget(config(),endpoint()));
 });
@@ -34,7 +34,8 @@ test('blocks custom production routes, domains and endpoint mismatch',()=>{
   const c=config();mutate(c);
   assert.equal(inspectDeploymentTarget(c,endpoint()).safe,false);
  }
- assert.equal(inspectDeploymentTarget(config(),{base:'https://different.workers.dev'}).safe,false);
+ assert.equal(inspectDeploymentTarget(config(),{base:'https://different.sofitbrian.workers.dev'}).safe,false);
+ assert.equal(inspectDeploymentTarget(config(),{base:'https://owp-work-a1b2c3d4e5f6.workers.dev'}).safe,false);
 });
 
 test('blocks a D1 binding that could point at another environment',()=>{
