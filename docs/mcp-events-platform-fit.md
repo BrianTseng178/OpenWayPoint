@@ -1,16 +1,16 @@
 # Platform fit: MCP Events on OpenWayPoint
 
-Research date: 2026-12-22.
+Research and implementation status: 2026-12-22.
 
 ## Confirmed from first-party documentation
 
 ### OpenAI MCP Events
 - MCP Events is available in eligible ChatGPT web/desktop cloud conversations and with Dots.
 - The MCP server advertises `events` in `initialize` capabilities and implements `events/list`, `events/subscribe`, and `events/unsubscribe` on the authenticated MCP endpoint.
-- ChatGPT supplies a webhook URL and a `whsec_` signing secret.
+- ChatGPT supplies its own webhook URL and a `whsec_` signing secret.
 - The server must send a signed verification challenge and compare the echoed challenge before activating a subscription.
-- Deliveries use Standard Webhooks headers and are processed asynchronously by ChatGPT after a 2xx receipt.
-- Events are delivered to the subscribed conversation; this is the mechanism needed for per-chat return routing.
+- Deliveries use Standard Webhooks headers. A 2xx response acknowledges receipt; ChatGPT processes the event asynchronously.
+- Events are delivered to the subscribed conversation. This is the intended per-chat return-routing mechanism.
 
 Source: https://developers.openai.com/plugins/build/mcp-events
 
@@ -29,36 +29,35 @@ Sources:
 ### Cloudflare outbound transport limitation
 - Workers provide outbound TCP sockets through `cloudflare:sockets`.
 - TLS sockets verify the certificate against the hostname passed to `connect()`.
-- The documented `startTls()` API does not support `expectedServerHostname`; therefore connecting to a pre-resolved IP does not provide the documented way to preserve the callback hostname for TLS verification.
-- A regular `fetch()` to a hostname after separately resolving and checking DNS does not pin that resolved IP for the actual connection, leaving a DNS rebinding / time-of-check-to-time-of-use gap.
+- The documented `startTls()` API does not support overriding the expected server hostname; connecting directly to a pre-resolved IP therefore does not provide the required way to preserve the callback hostname for TLS verification.
+- A regular Worker `fetch()` after separately resolving and checking DNS does not pin that resolved IP for the actual connection, leaving a DNS rebinding / time-of-check-to-time-of-use gap.
 - OpenAI's MCP Events guidance explicitly requires validating destination addresses at connection time, connecting to the validated address while preserving original hostname TLS verification, and refusing redirects.
 
 Sources:
 - https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/
-- https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#opportunistic-tls-starttls
 - https://developers.openai.com/plugins/build/mcp-events
 
-## Decision
+## Current implementation direction
 
-Use Cloudflare Queues for durable task/event delivery and retry buffering. This fits the existing Cloudflare deployment and is available on the user's current Workers Free setup, subject to daily operation and 24-hour retention limits.
+Use Cloudflare Queues for durable task/event delivery and retry buffering. This fits the existing Cloudflare deployment and is available on Workers Free, subject to daily operation and 24-hour retention limits.
 
-Do not implement arbitrary callback delivery using an unrestricted Worker `fetch()`. The current Worker runtime does not expose the documented DNS-pinned HTTPS transport required by OpenAI's guidance.
+Use a separate Node.js HTTPS egress relay for callback delivery. The feature branch now includes:
+- `relay/secure-webhook.mjs`: DNS lookup of all A/AAAA answers, rejection unless every address is public, a custom Node HTTPS lookup callback that pins the checked IPs for the socket connection, explicit TLS `servername` for the original callback hostname, no redirects, 10-second timeout, and an 8 KiB response cap.
+- `api/mcp-events-egress.mjs`: a Vercel Node function that accepts only timestamped HMAC-authenticated requests from the OpenWayPoint Worker and forwards the signed callback.
+- `relay/secure-webhook.test.mjs` and `api/mcp-events-egress.test.mjs`: unit tests for IP classification, DNS pinning, TLS hostname, challenge verification, and relay authentication.
 
-Before wiring `events/subscribe`, select and validate a safe outbound transport. Candidate paths:
-1. A small Node.js egress service with a custom DNS lookup / pinned-IP HTTPS agent and TLS SNI preserved, called only by the Worker through authenticated service-to-service requests.
-2. A trusted, fixed callback-domain allowlist only if OpenAI confirms the exact callback hostnames and the security review accepts that constrained policy. Do not guess callback domains or silently weaken the requirement.
+The egress relay is code-only at this point. It has not been deployed, configured with a relay secret, or called by a live Worker. It is not yet wired into the MCP endpoint.
 
-The egress service must not accept arbitrary caller-supplied destinations from unauthenticated users. It should receive only owner-authorized subscription records, enforce HTTPS and public-IP checks, pin the validated address for each connection, reject redirects, cap body/response size and timeout, and sign requests using per-subscription secrets.
+## Remaining implementation gates
 
-## Implementation sequence
-
-1. Complete and test MCP Events protocol primitives (current branch).
-2. Add the task model and task MCP tools, with per-task idempotency and owner checks.
-3. Add Cloudflare Queue producer/consumer bindings and a dead-letter queue to fresh-install configuration; provide a separate additive migration path for existing installs.
-4. Implement the secure egress transport and callback challenge verification.
-5. Wire `events/list`, `events/subscribe`, `events/unsubscribe` and initialize capability advertisement.
-6. Test two ordinary chats and one Dot concurrently with synthetic tasks, reverse-order completions, duplicates, expiry, revocation, and retry/DLQ behavior.
-7. Deploy only to an isolated test instance. Do not migrate the existing user instance or rotate keys until the test passes.
+1. Add the Cloudflare Queue producer/consumer bindings and dead-letter queue to the fresh-install configuration; provide a separate additive migration path for existing installs.
+2. Deploy the Node relay to an isolated Vercel preview and configure a unique shared secret on both sides. Do not expose this secret in source control or logs.
+3. Wire the Worker to authenticate and call only the fixed relay URL. The Worker must never forward a user-supplied arbitrary URL directly.
+4. Implement task storage and task MCP tools: `create_task`, `get_task`, `claim_task`, `submit_result`, and `get_task_result`.
+5. Implement `events/list`, `events/subscribe`, `events/unsubscribe`, persistent subscription storage, challenge verification, event queueing, and signed delivery.
+6. Advertise `events: {}` in `initialize` only when the complete event lifecycle is available.
+7. Test two ordinary chats and one Dot concurrently with synthetic tasks, reverse-order completions, duplicates, expiry, revocation, retries, and DLQ behavior.
+8. Deploy only to an isolated test instance. Do not migrate the existing user instance or rotate keys until the test passes.
 
 ## Non-goals
 
