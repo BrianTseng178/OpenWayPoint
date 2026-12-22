@@ -109,7 +109,8 @@ A Vercel preview deployment has been created for the egress function. It is prot
 One-time Worker configuration:
 1. Open the Vercel project settings, go to Deployment Protection → Protection Bypass for Automation, and copy the secret with note `OpenWayPoint QA MCP event relay`.
 2. In the local OpenWayPoint installation folder, run `node configure-event-relay.mjs`.
-3. Accept the default isolated QA relay URL and paste the Vercel secret into Wrangler's interactive secret prompt.
-4. The script stores the relay URL in the local Wrangler config, stores the secret only in Cloudflare Worker secrets, deploys the Worker, and waits for readiness.
+3. Confirm the exact Worker name only after verifying that the local `wrangler.json` targets the isolated QA instance (the script refuses to continue without this confirmation).
+4. Accept the default isolated QA relay URL and paste the Vercel secret into Wrangler's interactive secret prompt.
+5. The script stores the relay URL in the local Wrangler config, stores the secret only in Cloudflare Worker secrets, deploys the Worker, and waits for readiness.
 
 The script does not print or write the secret to the repository or local config. This step changes only the selected Worker instance; it does not change production data or OAuth grants.
