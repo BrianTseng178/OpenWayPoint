@@ -81,10 +81,10 @@ test('completion is idempotent for same worker and failure is terminal',()=>{
  assert.equal(getTask(state,{owner,taskId:failed.taskId}).status,'failed');
 });
 
-test('outbox retries transient errors and drops 410/413',()=>{
+test('outbox retries transient errors and drops 410/413',async()=>{
  const state=blank();
  const task=createTask(state,{owner,queueId:'main',title:'Outbox',brief:'brief',idempotencyKey:'outbox',now:1000});
- subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
+ await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1100});
  const delivery=takeDueDeliveries(state,{now:1100})[0];
  assert.equal(settleDelivery(state,{deliveryId:delivery.id,leaseToken:delivery.leaseToken,accepted:false,status:503,now:1200}).retry,true);
  assert.equal(takeDueDeliveries(state,{now:1200}).length,0);
@@ -130,10 +130,10 @@ test('task completion is delivered only to the originating chat subscription',as
 });
 
 
-test('outbox lease prevents concurrent claims and permits recovery after expiry',()=>{
+test('outbox lease prevents concurrent claims and permits recovery after expiry',async()=>{
  const state=blank();
  createTask(state,{owner,queueId:'main',title:'Lease outbox',brief:'brief',idempotencyKey:'outbox-lease',now:1000});
- subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot-lease'),verifyCallback:verify,now:1100});
+ await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot-lease'),verifyCallback:verify,now:1100});
  const first=takeDueDeliveries(state,{now:1100})[0];
  assert.ok(first.leaseToken);
  assert.equal(takeDueDeliveries(state,{now:1101}).length,0);
