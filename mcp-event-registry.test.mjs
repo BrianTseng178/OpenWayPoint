@@ -48,7 +48,8 @@ test('tasks route to exact filters and replay completion when origin subscribes 
  assert.ok(dotSub instanceof Error);
  const dot=await subscribeEvent(state,{owner,principal:'dot',params:params('task.created',{queue_id:'main'},'https://hooks.openai.com/dot'),verifyCallback:verify,now:1300});
  assert.equal(takeDueDeliveries(state).filter(d=>d.subscriptionId===dot.id).length,1);
- const claimed=claimTask(state,{owner,taskId:task.taskId,workerId:'dot-worker',now:1400});\n assert.equal(Object.hasOwn(claimed,'originToken'),false);
+ const claimed=claimTask(state,{owner,taskId:task.taskId,workerId:'dot-worker',now:1400});
+ assert.equal(Object.hasOwn(claimed,'originToken'),false);
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot-worker',result:'Completed result',now:1500});
  const origin=await subscribeEvent(state,{owner,principal,params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken}),verifyCallback:verify,now:1600});
  const due=takeDueDeliveries(state).filter(d=>d.subscriptionId===origin.id);
@@ -118,7 +119,8 @@ test('new tasks are queued only for active matching Dot subscriptions',async()=>
 test('task completion is delivered only to the originating chat subscription',async()=>{
  const state=blank();
  const task=createTask(state,{owner,queueId:'main',title:'Private route',brief:'brief',idempotencyKey:'private-route',now:1000});
- await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId,origin_token:'x'.repeat(43)},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1050}),/Invalid task origin capability/);\n const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
+ await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId,origin_token:'x'.repeat(43)},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1050}),/Invalid task origin capability/);
+ const chatA=await subscribeEvent(state,{owner,principal:'chat-a',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-a'),verifyCallback:verify,now:1100});
  await assert.rejects(()=>subscribeEvent(state,{owner,principal:'chat-b',params:params('task.completed',{task_id:task.taskId,origin_token:task.originToken},'https://hooks.openai.com/chat-b'),verifyCallback:verify,now:1100}),/already bound/);
  claimTask(state,{owner,taskId:task.taskId,workerId:'dot',now:1200});
  submitTaskResult(state,{owner,taskId:task.taskId,workerId:'dot',result:'private result',now:1300});
