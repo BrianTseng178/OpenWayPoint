@@ -24,7 +24,7 @@ function safeEqual(a,b){
 }
 export default async function handler(req,res){
  if(req.method!=='POST')return json(res,405,{error:'method_not_allowed'});
- const relaySecret=process.env.EGRESS_RELAY_SECRET;
+ const relaySecret=process.env.EGRESS_RELAY_SECRET||process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
  if(typeof relaySecret!=='string'||relaySecret.length<32)return json(res,503,{error:'relay_not_configured'});
  try{
   const raw=await readRaw(req);
