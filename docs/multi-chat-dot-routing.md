@@ -64,10 +64,10 @@ Never broadcast task results to every chat, infer an origin from latest activity
 - `events.mjs` adds the intended event catalog, canonical JSON, deterministic subscription identity, secret validation, verification envelope, and Standard Webhooks signing primitives.
 - `relay/secure-webhook.mjs` adds DNS resolution, public-IP validation, pinned Node HTTPS lookup, original-host TLS SNI, redirect refusal, timeouts, response limits, and callback challenge verification.
 - `api/mcp-events-egress.mjs` adds a timestamped-HMAC-authenticated Vercel Node egress endpoint. It is not deployed or configured yet.
-- `events.test.mjs`, `relay/secure-webhook.test.mjs`, and `api/mcp-events-egress.test.mjs` cover the protocol primitives and relay boundary.
-- `.github/workflows/node-tests.yml` defines `node --test` for feature branches and pull requests; GitHub Actions execution has not yet been confirmed.
-- Ran the 16 new focused tests locally with Node.js 22.16.0: 16 passed.
-- The code is not yet wired into `core.mjs`; no event subscription is accepted by the live MCP endpoint.
+- `mcp-event-registry.mjs` adds a testable state model for per-chat subscriptions, callback verification, task creation/claim/completion, event filtering, replay, and a retryable outbox.
+- `events.test.mjs`, `relay/secure-webhook.test.mjs`, `api/mcp-events-egress.test.mjs`, and `mcp-event-registry.test.mjs` cover the protocol primitives, task state transitions, routing filters, replay, and relay boundary.
+- `.github/workflows/node-tests.yml` runs `node --test` for feature branches and pull requests. The first Actions run passed; the latest registry changes are awaiting their queued Actions run.
+- The new registry is a standalone prototype and is not yet wired into `core.mjs` or the live MCP endpoint.
 - No callback is sent, no task is dispatched, and no production deployment or database migration has been performed.
 - `validateCallbackUrl` is only a syntactic URL check. The separate Node relay adds DNS-pinned transport, but must not be used until deployed and configured with a strong shared secret.
 
